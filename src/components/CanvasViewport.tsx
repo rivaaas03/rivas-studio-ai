@@ -20,7 +20,7 @@ import {
   ViewMode,
 } from "@/types/editor";
 import {
-  computeHistogram,
+  computeHistogramAsync,
   computePhotoRenderKey,
   renderPhotoToCanvas,
 } from "@/engine/renderEngine";
@@ -76,6 +76,7 @@ export function CanvasViewport({
   const renderRafRef = useRef<number | null>(null);
   const histogramTimerRef = useRef<number | null>(null);
   const histogramRafRef = useRef<number | null>(null);
+  const histogramTokenRef = useRef(0);
   const onHistogramRef = useRef(onHistogramUpdate);
 
   useEffect(() => {
@@ -245,9 +246,14 @@ export function CanvasViewport({
       if (!sourceCanvas || sourceCanvas.width === 0) return;
 
       const run = () => {
+        const token = ++histogramTokenRef.current;
         histogramRafRef.current = window.requestAnimationFrame(() => {
           histogramRafRef.current = null;
-          onHistogramRef.current(computeHistogram(sourceCanvas, 96));
+          void computeHistogramAsync(sourceCanvas, 96).then((data) => {
+            if (token === histogramTokenRef.current) {
+              onHistogramRef.current(data);
+            }
+          });
         });
       };
 

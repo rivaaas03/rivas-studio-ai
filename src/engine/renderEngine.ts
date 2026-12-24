@@ -25,6 +25,11 @@ import { wheelValueToChromaOffset } from "./colorWheelUtils";
 import { buildCurveLut, isIdentityCurve } from "./curveUtils";
 import { refineGrayscaleMaskCanvas } from "./maskUtils";
 import { getSamplePortraitAnchors } from "./segmentationEngine";
+import { runWebGLColorPass } from "./webglColorPipeline";
+import {
+  computeHistogramInWorker,
+  refineMaskInWorker,
+} from "./studioWorkerClient";
 import { clamp, loadImageElement } from "@/lib/utils";
 
 type CachedCanvasSurface = HTMLCanvasElement | OffscreenCanvas;
@@ -112,6 +117,7 @@ function getOrBuildProxySource(
 /**
  * Converts a grayscale PNG mask (white = keep, black = hide) into an alpha-channel
  * offscreen buffer cached by revision, feather, expansion, and target dimensions.
+ * Heavy Gaussian feather & morphological expand/contract execute in the Web Worker.
  */
 async function getMaskAlphaCanvas(
   layerId: string,
@@ -123,7 +129,13 @@ async function getMaskAlphaCanvas(
   expand = 0
 ): Promise<CachedCanvasSurface | null> {
   if (!dataUrl) return null;
-  const cacheKey = `${layerId}_${width}x${height}`;
+  // Soft grayscale masks refine crisply at <=384px in the worker and scale smoothly on composite
+  const maxMaskSide = 384;
+  const maxDim = Math.max(width, height);
+  const mw = maxDim > maxMaskSide ? Math.max(1, Math.round((width / maxDim) * maxMaskSide)) : width;
+  const mh = maxDim > maxMaskSide ? Math.max(1, Math.round((height / maxDim) * maxMaskSide)) : height;
+
+  const cacheKey = `${layerId}_${mw}x${mh}`;
   const stateKey = `${revision}_f${Math.round(feather)}_e${Math.round(expand)}_len${dataUrl.length}`;
   const cached = maskAlphaCache.get(cacheKey);
   if (cached && cached.key === stateKey) {
@@ -138,38 +150,51 @@ async function getMaskAlphaCanvas(
   }
 
   const baseCanvas = document.createElement("canvas");
-  baseCanvas.width = width;
-  baseCanvas.height = height;
-  const bctx = baseCanvas.getContext("2d");
+  baseCanvas.width = mw;
+  baseCanvas.height = mh;
+  const bctx = baseCanvas.getContext("2d", { willReadFrequently: true });
   if (!bctx) return null;
-  bctx.drawImage(img, 0, 0, width, height);
+  bctx.drawImage(img, 0, 0, mw, mh);
 
-  const refined = refineGrayscaleMaskCanvas(baseCanvas, feather, expand);
-  const ctx = refined.getContext("2d", { willReadFrequently: true });
-  if (!ctx) return null;
+  // Offload feather/expand/alpha conversion to background Web Worker when available
+  const rawImgData = bctx.getImageData(0, 0, mw, mh);
+  const workerOut = await refineMaskInWorker(rawImgData.data, mw, mh, feather, expand);
 
-  const imageData = ctx.getImageData(0, 0, width, height);
-  const d = imageData.data;
-  for (let i = 0; i < d.length; i += 4) {
-    const lum = d[i];
-    d[i] = 255;
-    d[i + 1] = 255;
-    d[i + 2] = 255;
-    d[i + 3] = lum;
+  let finalData: ImageData;
+  if (workerOut) {
+    const outArray = new Uint8ClampedArray(workerOut.length);
+    outArray.set(workerOut);
+    finalData = new ImageData(outArray, mw, mh);
+  } else {
+    const refined = refineGrayscaleMaskCanvas(baseCanvas, feather, expand);
+    const ctx = refined.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return null;
+    finalData = ctx.getImageData(0, 0, mw, mh);
+    const d = finalData.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const lum = d[i];
+      d[i] = 255;
+      d[i + 1] = 255;
+      d[i + 2] = 255;
+      d[i + 3] = lum;
+    }
   }
 
   // Store final processed mask in OffscreenCanvas when available for zero DOM overhead
-  const cachedSurface = createCachedSurface(width, height);
+  const cachedSurface = createCachedSurface(mw, mh);
   const sctx = cachedSurface.getContext("2d") as
     | CanvasRenderingContext2D
     | OffscreenCanvasRenderingContext2D
     | null;
   if (sctx) {
-    sctx.putImageData(imageData, 0, 0);
+    sctx.putImageData(finalData, 0, 0);
   } else {
-    ctx.putImageData(imageData, 0, 0);
-    maskAlphaCache.set(cacheKey, { key: stateKey, canvas: refined });
-    return refined;
+    const fallback = document.createElement("canvas");
+    fallback.width = mw;
+    fallback.height = mh;
+    fallback.getContext("2d")?.putImageData(finalData, 0, 0);
+    maskAlphaCache.set(cacheKey, { key: stateKey, canvas: fallback });
+    return fallback;
   }
 
   maskAlphaCache.set(cacheKey, { key: stateKey, canvas: cachedSurface });
@@ -197,10 +222,39 @@ function createBlurredCopy(
 }
 
 // ------------------------------------------------------------------
-// 1. Develop & Color (Basic EV, Contrast, Highlights, Shadows, Temp, Sat)
+// 1. Pre-calculated 256-entry LUTs for Develop & Color
 // ------------------------------------------------------------------
-function applyDevelopToPixels(data: Uint8ClampedArray, develop: DevelopParams): void {
+const developLutCache = new Map<
+  string,
+  {
+    expLut: Float32Array;
+    toneDeltaLut: Float32Array;
+    hasToneDelta: boolean;
+    rLut: Uint8Array;
+    gLut: Uint8Array;
+    bLut: Uint8Array;
+    canUsePureChannelLuts: boolean;
+  }
+>();
+
+function getDevelopLuts(develop: DevelopParams) {
+  const key = [
+    develop.exposure.toFixed(3),
+    develop.contrast.toFixed(2),
+    develop.highlights.toFixed(2),
+    develop.shadows.toFixed(2),
+    (develop.whites ?? 0).toFixed(2),
+    (develop.blacks ?? 0).toFixed(2),
+    develop.temperature.toFixed(2),
+    (develop.tint ?? 0).toFixed(2),
+    (develop.vibrance ?? 0).toFixed(2),
+    develop.saturation.toFixed(2),
+  ].join("|");
+  const hit = developLutCache.get(key);
+  if (hit) return hit;
+
   const expMult = Math.pow(2, develop.exposure);
+  const expPos = develop.exposure > 0;
   const contrastFactor =
     develop.contrast >= 0
       ? 1 + (develop.contrast / 100) * 1.15
@@ -211,100 +265,182 @@ function applyDevelopToPixels(data: Uint8ClampedArray, develop: DevelopParams): 
   const blacks = (develop.blacks ?? 0) / 100;
   const temp = develop.temperature / 100;
   const tint = (develop.tint ?? 0) / 100;
-  const vibrance = (develop.vibrance ?? 0) / 100;
-  const sat = 1 + develop.saturation / 100;
-
   const rTemp = 1 + temp * 0.22 + tint * 0.08;
   const gTemp = 1 + temp * 0.03 - tint * 0.16;
   const bTemp = 1 - temp * 0.24 + tint * 0.08;
+  const hasToneDelta =
+    Math.abs(sh) > 0.001 ||
+    Math.abs(hi) > 0.001 ||
+    Math.abs(blacks) > 0.001 ||
+    Math.abs(whites) > 0.001;
+  const hasContrast = Math.abs(develop.contrast) > 0.1;
+
+  const expLut = new Float32Array(256);
+  const toneDeltaLut = new Float32Array(256);
+  const rLut = new Uint8Array(256);
+  const gLut = new Uint8Array(256);
+  const bLut = new Uint8Array(256);
+
+  for (let i = 0; i < 256; i++) {
+    let e = (i / 255) * expMult;
+    if (expPos) {
+      e = e / (1 + 0.12 * Math.max(0, e - 0.65));
+    }
+    expLut[i] = e;
+
+    const luma = i / 255;
+    let delta = 0;
+    if (Math.abs(sh) > 0.001) {
+      delta += sh * 0.36 * Math.pow(clamp(1 - luma, 0, 1), 1.9);
+    }
+    if (Math.abs(hi) > 0.001) {
+      delta += hi * 0.34 * Math.pow(clamp((luma - 0.25) / 0.75, 0, 1), 1.6);
+    }
+    if (Math.abs(blacks) > 0.001) {
+      delta += blacks * 0.28 * (1 - smoothstep(0.0, 0.38, luma));
+    }
+    if (Math.abs(whites) > 0.001) {
+      delta += whites * 0.32 * smoothstep(0.55, 1.0, luma);
+    }
+    toneDeltaLut[i] = delta;
+
+    // Combined Exposure + Tone + WB + Contrast LUT for fast single-lookup path
+    let rr = (e + delta) * rTemp;
+    let gg = (e + delta) * gTemp;
+    let bb = (e + delta) * bTemp;
+    if (hasContrast) {
+      rr = (rr - 0.5) * contrastFactor + 0.5;
+      gg = (gg - 0.5) * contrastFactor + 0.5;
+      bb = (bb - 0.5) * contrastFactor + 0.5;
+    }
+    rLut[i] = clamp(Math.round(rr * 255), 0, 255);
+    gLut[i] = clamp(Math.round(gg * 255), 0, 255);
+    bLut[i] = clamp(Math.round(bb * 255), 0, 255);
+  }
+
+  const canUsePureChannelLuts =
+    !hasToneDelta &&
+    Math.abs(develop.vibrance ?? 0) <= 0.1 &&
+    Math.abs(develop.saturation) <= 0.1;
+
+  const entry = {
+    expLut,
+    toneDeltaLut,
+    hasToneDelta,
+    rLut,
+    gLut,
+    bLut,
+    canUsePureChannelLuts,
+  };
+  developLutCache.set(key, entry);
+  if (developLutCache.size > 64) {
+    const first = developLutCache.keys().next().value;
+    if (first) developLutCache.delete(first);
+  }
+  return entry;
+}
+
+function applyDevelopToPixels(data: Uint8ClampedArray, develop: DevelopParams): void {
+  const luts = getDevelopLuts(develop);
+
+  // Ultra-fast pure 256-entry LUT path (Exposure + Contrast + Temp/Tint)
+  if (luts.canUsePureChannelLuts) {
+    const { rLut, gLut, bLut } = luts;
+    for (let i = 0; i < data.length; i += 4) {
+      data[i] = rLut[data[i]];
+      data[i + 1] = gLut[data[i + 1]];
+      data[i + 2] = bLut[data[i + 2]];
+    }
+    return;
+  }
+
+  const { expLut, toneDeltaLut, hasToneDelta } = luts;
+  const contrastFactor =
+    develop.contrast >= 0
+      ? 1 + (develop.contrast / 100) * 1.15
+      : 1 + (develop.contrast / 100) * 0.65;
+  const hasContrast = Math.abs(develop.contrast) > 0.1;
+  const temp = develop.temperature / 100;
+  const tint = (develop.tint ?? 0) / 100;
+  const rTemp = 1 + temp * 0.22 + tint * 0.08;
+  const gTemp = 1 + temp * 0.03 - tint * 0.16;
+  const bTemp = 1 - temp * 0.24 + tint * 0.08;
+  const vibrance = (develop.vibrance ?? 0) / 100;
+  const hasVibrance = Math.abs(vibrance) > 0.001;
+  const hasSat = Math.abs(develop.saturation) > 0.1;
+  const sat = 1 + develop.saturation / 100;
 
   for (let i = 0; i < data.length; i += 4) {
-    let r = (data[i] / 255) * expMult;
-    let g = (data[i + 1] / 255) * expMult;
-    let b = (data[i + 2] / 255) * expMult;
+    let r = expLut[data[i]];
+    let g = expLut[data[i + 1]];
+    let b = expLut[data[i + 2]];
 
-    if (develop.exposure > 0) {
-      r = r / (1 + 0.12 * Math.max(0, r - 0.65));
-      g = g / (1 + 0.12 * Math.max(0, g - 0.65));
-      b = b / (1 + 0.12 * Math.max(0, b - 0.65));
-    }
-
-    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-
-    if (Math.abs(sh) > 0.001) {
-      const shadowWeight = Math.pow(clamp(1 - luma, 0, 1), 1.9);
-      const lift = sh * 0.36 * shadowWeight;
-      r += lift;
-      g += lift;
-      b += lift;
-    }
-
-    if (Math.abs(hi) > 0.001) {
-      const hiWeight = Math.pow(clamp((luma - 0.25) / 0.75, 0, 1), 1.6);
-      const shift = hi * 0.34 * hiWeight;
-      r += shift;
-      g += shift;
-      b += shift;
-    }
-
-    if (Math.abs(blacks) > 0.001) {
-      const blackWeight = 1 - smoothstep(0.0, 0.38, luma);
-      const floor = blacks * 0.28 * blackWeight;
-      r += floor;
-      g += floor;
-      b += floor;
-    }
-
-    if (Math.abs(whites) > 0.001) {
-      const whiteWeight = smoothstep(0.55, 1.0, luma);
-      const peak = whites * 0.32 * whiteWeight;
-      r += peak;
-      g += peak;
-      b += peak;
+    if (hasToneDelta) {
+      const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      const lIdx = luma <= 0 ? 0 : luma >= 1 ? 255 : (luma * 255 + 0.5) | 0;
+      const delta = toneDeltaLut[lIdx];
+      r += delta;
+      g += delta;
+      b += delta;
     }
 
     r *= rTemp;
     g *= gTemp;
     b *= bTemp;
 
-    if (Math.abs(develop.contrast) > 0.1) {
+    if (hasContrast) {
       r = (r - 0.5) * contrastFactor + 0.5;
       g = (g - 0.5) * contrastFactor + 0.5;
       b = (b - 0.5) * contrastFactor + 0.5;
     }
 
-    if (Math.abs(vibrance) > 0.001) {
-      const maxC = Math.max(r, g, b);
-      const minC = Math.min(r, g, b);
-      const satEst = clamp(maxC - minC, 0, 1);
-      // Skin-tone protection (warm red-dominant tones receive gentler boost)
+    if (hasVibrance) {
+      const maxC = r > g ? (r > b ? r : b) : g > b ? g : b;
+      const minC = r < g ? (r < b ? r : b) : g < b ? g : b;
+      const satEst = maxC - minC;
+      const satClamped = satEst < 0 ? 0 : satEst > 1 ? 1 : satEst;
       const skinGuard = r > g && g > b && r - b < 0.55 ? 0.45 : 1.0;
       const vibFactor =
         vibrance >= 0
-          ? 1 + vibrance * (1 - satEst) * 0.85 * skinGuard
-          : 1 + vibrance * (0.4 + 0.6 * satEst) * 0.75;
+          ? 1 + vibrance * (1 - satClamped) * 0.85 * skinGuard
+          : 1 + vibrance * (0.4 + 0.6 * satClamped) * 0.75;
       const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
       r = l + (r - l) * vibFactor;
       g = l + (g - l) * vibFactor;
       b = l + (b - l) * vibFactor;
     }
 
-    if (Math.abs(develop.saturation) > 0.1) {
+    if (hasSat) {
       const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
       r = l + (r - l) * sat;
       g = l + (g - l) * sat;
       b = l + (b - l) * sat;
     }
 
-    data[i] = clamp(Math.round(r * 255), 0, 255);
-    data[i + 1] = clamp(Math.round(g * 255), 0, 255);
-    data[i + 2] = clamp(Math.round(b * 255), 0, 255);
+    data[i] = r <= 0 ? 0 : r >= 1 ? 255 : (r * 255 + 0.5) | 0;
+    data[i + 1] = g <= 0 ? 0 : g >= 1 ? 255 : (g * 255 + 0.5) | 0;
+    data[i + 2] = b <= 0 ? 0 : b >= 1 ? 255 : (b * 255 + 0.5) | 0;
   }
 }
 
 // ------------------------------------------------------------------
-// 2. Curves (Monotone Spline 256-entry LUT for Luma, RGB, R, G, B)
+// 2. Curves (Cached monotone Spline 256-entry LUT for Luma, RGB, R, G, B)
 // ------------------------------------------------------------------
+const cachedCurveLuts = new Map<string, Uint8Array>();
+
+function getCachedCurveLut2d(points: CurvesParams["rgb"]): Uint8Array {
+  const key = JSON.stringify(points);
+  const hit = cachedCurveLuts.get(key);
+  if (hit) return hit;
+  const lut = buildCurveLut(points);
+  cachedCurveLuts.set(key, lut);
+  if (cachedCurveLuts.size > 64) {
+    const first = cachedCurveLuts.keys().next().value;
+    if (first) cachedCurveLuts.delete(first);
+  }
+  return lut;
+}
+
 function applyCurvesToPixels(data: Uint8ClampedArray, curves: CurvesParams): void {
   const useLuma = Boolean(curves.luma) && !isIdentityCurve(curves.luma);
   const useRgb = !isIdentityCurve(curves.rgb);
@@ -313,11 +449,11 @@ function applyCurvesToPixels(data: Uint8ClampedArray, curves: CurvesParams): voi
   const useB = !isIdentityCurve(curves.b);
   if (!useLuma && !useRgb && !useR && !useG && !useB) return;
 
-  const lutLuma = useLuma ? buildCurveLut(curves.luma) : null;
-  const lutRgb = useRgb ? buildCurveLut(curves.rgb) : null;
-  const lutR = useR ? buildCurveLut(curves.r) : null;
-  const lutG = useG ? buildCurveLut(curves.g) : null;
-  const lutB = useB ? buildCurveLut(curves.b) : null;
+  const lutLuma = useLuma ? getCachedCurveLut2d(curves.luma) : null;
+  const lutRgb = useRgb ? getCachedCurveLut2d(curves.rgb) : null;
+  const lutR = useR ? getCachedCurveLut2d(curves.r) : null;
+  const lutG = useG ? getCachedCurveLut2d(curves.g) : null;
+  const lutB = useB ? getCachedCurveLut2d(curves.b) : null;
 
   for (let i = 0; i < data.length; i += 4) {
     let r = data[i];
@@ -325,16 +461,16 @@ function applyCurvesToPixels(data: Uint8ClampedArray, curves: CurvesParams): voi
     let b = data[i + 2];
 
     if (lutLuma) {
-      const lum = Math.max(0, Math.min(255, Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b)));
-      const targetLum = lutLuma[lum];
-      if (lum > 1) {
-        const ratio = targetLum / lum;
-        // Blend luminance shift cleanly so chroma never clips wildly
+      const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.5) | 0;
+      const lumClamped = lum < 0 ? 0 : lum > 255 ? 255 : lum;
+      const targetLum = lutLuma[lumClamped];
+      if (lumClamped > 1) {
+        const ratio = targetLum / lumClamped;
         r = clamp(Math.round(r * ratio), 0, 255);
         g = clamp(Math.round(g * ratio), 0, 255);
         b = clamp(Math.round(b * ratio), 0, 255);
       } else {
-        const delta = targetLum - lum;
+        const delta = targetLum - lumClamped;
         r = clamp(r + delta, 0, 255);
         g = clamp(g + delta, 0, 255);
         b = clamp(b + delta, 0, 255);
@@ -375,6 +511,18 @@ function applySoftDelta(channel: number, delta: number): number {
   return channel;
 }
 
+// Precomputed 256-entry tonal weight LUTs for 3-Way Color Wheels (zero trig/smoothstep per pixel)
+const CW_SH_WEIGHT = new Float32Array(256);
+const CW_MID_WEIGHT = new Float32Array(256);
+const CW_HI_WEIGHT = new Float32Array(256);
+for (let i = 0; i < 256; i++) {
+  const l = i / 255;
+  CW_SH_WEIGHT[i] = 1 - smoothstep(0.0, 0.58, l);
+  const s = Math.sin(l * Math.PI);
+  CW_MID_WEIGHT[i] = s * s;
+  CW_HI_WEIGHT[i] = smoothstep(0.42, 1.0, l);
+}
+
 // ------------------------------------------------------------------
 // 2b. 3-Way Color Balance Wheels (Shadows / Midtones / Highlights)
 // ------------------------------------------------------------------
@@ -396,50 +544,56 @@ function applyColorWheelsToPixels(
   if (!hasSh && !hasMid && !hasHi) return;
 
   const chromaStrength = 0.28;
+  const sdR = shR * chromaStrength + shLum;
+  const sdG = shG * chromaStrength + shLum;
+  const sdB = shB * chromaStrength + shLum;
+  const mdR = midR * chromaStrength + midLum;
+  const mdG = midG * chromaStrength + midLum;
+  const mdB = midB * chromaStrength + midLum;
+  const hdR = hiR * chromaStrength + hiLum;
+  const hdG = hiG * chromaStrength + hiLum;
+  const hdB = hiB * chromaStrength + hiLum;
 
   for (let i = 0; i < data.length; i += 4) {
     let r = data[i] / 255;
     let g = data[i + 1] / 255;
     let b = data[i + 2] / 255;
 
-    const luma = clamp(0.2126 * r + 0.7152 * g + 0.0722 * b, 0, 1);
+    const lIdx = (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2] + 0.5) | 0;
+    const clampedIdx = lIdx < 0 ? 0 : lIdx > 255 ? 255 : lIdx;
 
     let dR = 0;
     let dG = 0;
     let dB = 0;
 
     if (hasSh) {
-      // C1 smooth shadow weight: 1.0 at black, easing seamlessly to 0.0 at 0.58 luma
-      const wSh = 1 - smoothstep(0.0, 0.58, luma);
-      dR += (shR * chromaStrength + shLum) * wSh;
-      dG += (shG * chromaStrength + shLum) * wSh;
-      dB += (shB * chromaStrength + shLum) * wSh;
+      const wSh = CW_SH_WEIGHT[clampedIdx];
+      dR += sdR * wSh;
+      dG += sdG * wSh;
+      dB += sdB * wSh;
     }
 
     if (hasMid) {
-      // Raised-sine bell: 0.0 at black/white, silky peak 1.0 at mid-grey 0.5
-      const s = Math.sin(luma * Math.PI);
-      const wMid = s * s;
-      dR += (midR * chromaStrength + midLum) * wMid;
-      dG += (midG * chromaStrength + midLum) * wMid;
-      dB += (midB * chromaStrength + midLum) * wMid;
+      const wMid = CW_MID_WEIGHT[clampedIdx];
+      dR += mdR * wMid;
+      dG += mdG * wMid;
+      dB += mdB * wMid;
     }
 
     if (hasHi) {
-      // C1 smooth highlight weight: 0.0 below 0.42, easing seamlessly to 1.0 at white
-      const wHi = smoothstep(0.42, 1.0, luma);
-      dR += (hiR * chromaStrength + hiLum) * wHi;
-      dG += (hiG * chromaStrength + hiLum) * wHi;
-      dB += (hiB * chromaStrength + hiLum) * wHi;
+      const wHi = CW_HI_WEIGHT[clampedIdx];
+      dR += hdR * wHi;
+      dG += hdG * wHi;
+      dB += hdB * wHi;
     }
 
     r = applySoftDelta(r, dR);
     g = applySoftDelta(g, dG);
     b = applySoftDelta(b, dB);
 
-    data[i] = clamp(Math.round(r * 255), 0, 255);
-    data[i + 1] = clamp(Math.round(g * 255), 0, 255);
-    data[i + 2] = clamp(Math.round(b * 255), 0, 255);
+    data[i] = r <= 0 ? 0 : r >= 1 ? 255 : (r * 255 + 0.5) | 0;
+    data[i + 1] = g <= 0 ? 0 : g >= 1 ? 255 : (g * 255 + 0.5) | 0;
+    data[i + 2] = b <= 0 ? 0 : b >= 1 ? 255 : (b * 255 + 0.5) | 0;
   }
 }
 
@@ -1106,10 +1260,35 @@ export interface RenderResultOptions {
   bypassAllLayers?: boolean;
   /** Skip pixel-delta measurement readbacks during interactive drags for locked 60 fps */
   skipMetrics?: boolean;
+  /** Prefer WebGL2 GPU shader pass for Develop + Curves + Color Wheels (defaults to true) */
+  preferWebGL?: boolean;
   /** Optional predicate returning true if a newer render superseded this one */
   isStale?: () => boolean;
   /** Optional deterministic key describing the exact layer/param state */
   renderKey?: string;
+}
+
+// Reusable ImageData output buffer & source pixel cache (avoids allocating new arrays every frame)
+let sharedOutputImageData: ImageData | null = null;
+const sourcePixelsCache = new Map<
+  string,
+  { width: number; height: number; data: Uint8ClampedArray }
+>();
+
+function getReusableImageData(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number
+): ImageData {
+  if (
+    sharedOutputImageData &&
+    sharedOutputImageData.width === width &&
+    sharedOutputImageData.height === height
+  ) {
+    return sharedOutputImageData;
+  }
+  sharedOutputImageData = ctx.createImageData(width, height);
+  return sharedOutputImageData;
 }
 
 export interface RenderDebugSnapshot {
@@ -1338,24 +1517,72 @@ export async function renderPhotoToCanvas(
         workCtx.globalCompositeOperation = "source-over";
         workCtx.globalAlpha = 1;
         workCtx.clearRect(0, 0, targetW, targetH);
-        workCtx.drawImage(outputCanvas, 0, 0, targetW, targetH);
 
-        // Single pixel readback pass for Develop + Curves LUT + Color Wheels + Color Editor HSL
-        if (needsDevelop || needsCurves || needsColorWheels || needsColorEditor) {
-          const imgData = workCtx.getImageData(0, 0, targetW, targetH);
-          if (needsDevelop) {
-            applyDevelopToPixels(imgData.data, layer.develop);
+        const preferWebGL = options?.preferWebGL !== false;
+        let gpuApplied = false;
+
+        // Progressive WebGL2 GPU shader pass: Develop + 1D LUT Tone Curves + 3-Way Color Wheels
+        if (preferWebGL && (needsDevelop || needsCurves || needsColorWheels)) {
+          const glCanvas = runWebGLColorPass({
+            source: outputCanvas,
+            width: targetW,
+            height: targetH,
+            develop: needsDevelop ? layer.develop : null,
+            curves: needsCurves ? layer.curves : null,
+            colorWheels: needsColorWheels ? layer.colorWheels : null,
+          });
+          if (glCanvas) {
+            workCtx.drawImage(glCanvas, 0, 0, targetW, targetH);
+            gpuApplied = true;
           }
-          if (needsCurves) {
-            applyCurvesToPixels(imgData.data, layer.curves);
+        }
+
+        if (!gpuApplied) {
+          workCtx.drawImage(outputCanvas, 0, 0, targetW, targetH);
+        }
+
+        const needsCpuDevelop = !gpuApplied && needsDevelop;
+        const needsCpuCurves = !gpuApplied && needsCurves;
+        const needsCpuWheels = !gpuApplied && needsColorWheels;
+
+        // Reusable ImageData buffer pass for Canvas 2D fallback and/or HSL Color Editor
+        if (needsCpuDevelop || needsCpuCurves || needsCpuWheels || needsColorEditor) {
+          let workingImg: ImageData;
+          if (!gpuApplied && layersApplied === 0) {
+            const srcKey = `${photo.src.length}:${photo.src.slice(0, 64)}:${targetW}x${targetH}`;
+            let cachedSrc = sourcePixelsCache.get(srcKey);
+            if (!cachedSrc || cachedSrc.width !== targetW || cachedSrc.height !== targetH) {
+              const snap = workCtx.getImageData(0, 0, targetW, targetH);
+              cachedSrc = {
+                width: targetW,
+                height: targetH,
+                data: new Uint8ClampedArray(snap.data),
+              };
+              sourcePixelsCache.set(srcKey, cachedSrc);
+              if (sourcePixelsCache.size > 6) {
+                const first = sourcePixelsCache.keys().next().value;
+                if (first) sourcePixelsCache.delete(first);
+              }
+            }
+            workingImg = getReusableImageData(workCtx, targetW, targetH);
+            workingImg.data.set(cachedSrc.data);
+          } else {
+            workingImg = workCtx.getImageData(0, 0, targetW, targetH);
           }
-          if (needsColorWheels) {
-            applyColorWheelsToPixels(imgData.data, layer.colorWheels);
+
+          if (needsCpuDevelop) {
+            applyDevelopToPixels(workingImg.data, layer.develop);
+          }
+          if (needsCpuCurves) {
+            applyCurvesToPixels(workingImg.data, layer.curves);
+          }
+          if (needsCpuWheels) {
+            applyColorWheelsToPixels(workingImg.data, layer.colorWheels);
           }
           if (needsColorEditor) {
-            applyColorEditorToPixels(imgData.data, layer.colorEditor);
+            applyColorEditorToPixels(workingImg.data, layer.colorEditor);
           }
-          workCtx.putImageData(imgData, 0, 0);
+          workCtx.putImageData(workingImg, 0, 0);
         }
 
         if (needsDetail) {
@@ -1596,6 +1823,46 @@ export function computeHistogram(canvas: HTMLCanvasElement, bins = 96): Histogra
   };
 }
 
+/**
+ * Offloads normalized RGB + luminance histogram calculation to the background
+ * Web Worker via a zero-copy transferable ArrayBuffer, falling back to sync
+ * main-thread computation when Workers are unavailable.
+ */
+export async function computeHistogramAsync(
+  canvas: HTMLCanvasElement,
+  bins = 96
+): Promise<HistogramData> {
+  if (canvas.width === 0 || canvas.height === 0) {
+    const empty = new Array<number>(bins).fill(0);
+    return { r: empty, g: empty, b: empty, luma: empty };
+  }
+
+  const maxSide = 240;
+  const scale =
+    Math.max(canvas.width, canvas.height) > maxSide
+      ? maxSide / Math.max(canvas.width, canvas.height)
+      : 1;
+  const sw = Math.max(1, Math.round(canvas.width * scale));
+  const sh = Math.max(1, Math.round(canvas.height * scale));
+  if (!sharedHistogramCanvas) {
+    sharedHistogramCanvas = document.createElement("canvas");
+  }
+  if (sharedHistogramCanvas.width !== sw || sharedHistogramCanvas.height !== sh) {
+    sharedHistogramCanvas.width = sw;
+    sharedHistogramCanvas.height = sh;
+  }
+  const hctx = sharedHistogramCanvas.getContext("2d", { willReadFrequently: true });
+  if (!hctx) {
+    return computeHistogram(canvas, bins);
+  }
+  hctx.clearRect(0, 0, sw, sh);
+  hctx.drawImage(canvas, 0, 0, sw, sh);
+  const imgData = hctx.getImageData(0, 0, sw, sh);
+  const workerRes = await computeHistogramInWorker(imgData.data, bins);
+  if (workerRes) return workerRes;
+  return computeHistogram(canvas, bins);
+}
+
 export async function exportRenderedPhoto(
   photo: PhotoAsset,
   format: "image/jpeg" | "image/png" | "image/webp",
@@ -1608,6 +1875,7 @@ export async function exportRenderedPhoto(
     showMaskOverlays: false,
     bypassAllLayers: false,
     skipMetrics: true,
+    preferWebGL: false,
   });
   return exportCanvas.toDataURL(format, quality);
 }
@@ -1617,6 +1885,10 @@ export function clearRenderCaches(): void {
   maskImageCache.clear();
   imageCache.clear();
   proxySourceCache.clear();
+  developLutCache.clear();
+  cachedCurveLuts.clear();
+  sourcePixelsCache.clear();
+  sharedOutputImageData = null;
 }
 
 export type LayerListHelper = EditorLayer[];
