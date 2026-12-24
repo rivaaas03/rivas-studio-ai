@@ -79,6 +79,24 @@ import { SyncModal } from "./SyncModal";
 import { ToastStack } from "./Toast";
 import { StudioInteractionContext } from "./PrecisionSlider";
 
+/**
+ * Resolves the active layer targeted by the Inspector and adjustment handlers.
+ * Prefers the explicitly selected layer, otherwise falls back to the bottom-most
+ * unmasked global color layer (e.g. "Revelado Base") so adjustments never land
+ * accidentally on a tiny masked AI zone like "Ojos — Mirada".
+ */
+function resolveTargetLayer(photo: PhotoAsset): EditorLayer | null {
+  if (photo.layers.length === 0) return null;
+  if (photo.selectedLayerId) {
+    const match = photo.layers.find((l) => l.id === photo.selectedLayerId);
+    if (match) return match;
+  }
+  const globalColor = photo.layers.find(
+    (l) => l.type === "color" && !(l.mask.enabled && l.mask.dataUrl)
+  );
+  return globalColor ?? photo.layers[photo.layers.length - 1] ?? null;
+}
+
 export function StudioEditor() {
   const [project, setProject] = useState<StudioProject | null>(null);
   const [booting, setBooting] = useState(true);
@@ -191,13 +209,10 @@ export function StudioEditor() {
     [project]
   );
 
-  const selectedLayer = useMemo(
-    () =>
-      activePhoto?.layers.find((l) => l.id === activePhoto.selectedLayerId) ??
-      activePhoto?.layers[activePhoto.layers.length - 1] ??
-      null,
-    [activePhoto]
-  );
+  const selectedLayer = useMemo(() => {
+    if (!activePhoto) return null;
+    return resolveTargetLayer(activePhoto);
+  }, [activePhoto]);
 
   // Update helper scoped to active photo
   const updateActivePhoto = useCallback(
@@ -549,7 +564,7 @@ export function StudioEditor() {
           });
           return { ...p, layers: [fresh], selectedLayerId: fresh.id };
         }
-        const targetId = p.selectedLayerId ?? p.layers[p.layers.length - 1].id;
+        const targetId = resolveTargetLayer(p)?.id ?? p.layers[0].id;
         return {
           ...p,
           selectedLayerId: targetId,
@@ -581,7 +596,7 @@ export function StudioEditor() {
           });
           return { ...p, layers: [fresh], selectedLayerId: fresh.id };
         }
-        const targetId = p.selectedLayerId ?? p.layers[p.layers.length - 1].id;
+        const targetId = resolveTargetLayer(p)?.id ?? p.layers[0].id;
         return {
           ...p,
           selectedLayerId: targetId,
@@ -623,7 +638,7 @@ export function StudioEditor() {
           });
           return { ...p, layers: [fresh], selectedLayerId: fresh.id };
         }
-        const targetId = p.selectedLayerId ?? p.layers[p.layers.length - 1].id;
+        const targetId = resolveTargetLayer(p)?.id ?? p.layers[0].id;
         return {
           ...p,
           selectedLayerId: targetId,
@@ -663,7 +678,7 @@ export function StudioEditor() {
           });
           return { ...p, layers: [fresh], selectedLayerId: fresh.id };
         }
-        const targetId = p.selectedLayerId ?? p.layers[p.layers.length - 1].id;
+        const targetId = resolveTargetLayer(p)?.id ?? p.layers[0].id;
         return {
           ...p,
           selectedLayerId: targetId,
@@ -697,7 +712,7 @@ export function StudioEditor() {
           });
           return { ...p, layers: [fresh], selectedLayerId: fresh.id };
         }
-        const targetId = p.selectedLayerId ?? p.layers[p.layers.length - 1].id;
+        const targetId = resolveTargetLayer(p)?.id ?? p.layers[0].id;
         return {
           ...p,
           selectedLayerId: targetId,
@@ -731,7 +746,7 @@ export function StudioEditor() {
           });
           return { ...p, layers: [fresh], selectedLayerId: fresh.id };
         }
-        const targetId = p.selectedLayerId ?? p.layers[p.layers.length - 1].id;
+        const targetId = resolveTargetLayer(p)?.id ?? p.layers[0].id;
         return {
           ...p,
           selectedLayerId: targetId,
@@ -1015,7 +1030,7 @@ export function StudioEditor() {
           });
           return { ...p, layers: [fresh], selectedLayerId: fresh.id };
         }
-        const targetId = p.selectedLayerId ?? p.layers[p.layers.length - 1].id;
+        const targetId = resolveTargetLayer(p)?.id ?? p.layers[0].id;
         return {
           ...p,
           selectedLayerId: targetId,

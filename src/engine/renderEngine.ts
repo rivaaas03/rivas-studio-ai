@@ -992,6 +992,93 @@ export interface RenderResultOptions {
   bypassAllLayers?: boolean;
   /** Optional predicate returning true if a newer render superseded this one */
   isStale?: () => boolean;
+  /** Optional deterministic key describing the exact layer/param state */
+  renderKey?: string;
+}
+
+export interface RenderDebugSnapshot {
+  renderVersion: number;
+  width: number;
+  height: number;
+  layersApplied: number;
+  pixelsModified: boolean;
+  meanDelta: number;
+  selectedLayerName: string | null;
+  selectedLayerMasked: boolean;
+  exposure: number | null;
+  colorWheels: ColorWheelsParams | null;
+  renderKey: string;
+  ts: number;
+}
+
+declare global {
+  interface Window {
+    __RIVAS_RENDER_DEBUG__?: RenderDebugSnapshot;
+  }
+}
+
+let globalRenderVersion = 0;
+
+/**
+ * Produces a deterministic render signature covering photo source, view mode,
+ * layer order, visibility, opacity, blend mode, every color/detail/zone param,
+ * and mask state so any edit unconditionally invalidates and redraws the canvas.
+ */
+export function computePhotoRenderKey(photo: PhotoAsset, viewMode = "split"): string {
+  const layersSig = photo.layers.map((l) => [
+    l.id,
+    l.visible ? 1 : 0,
+    l.opacity,
+    l.blendMode,
+    l.develop,
+    l.colorWheels,
+    l.curves,
+    l.colorEditor,
+    l.detail,
+    l.effects,
+    l.zoneParams,
+    l.mask.enabled ? 1 : 0,
+    l.mask.overlayVisible ? 1 : 0,
+    l.mask.revision,
+    l.mask.feather ?? 0,
+    l.mask.expand ?? 0,
+    l.mask.dataUrl.length,
+  ]);
+  return JSON.stringify([photo.id, photo.src.length, photo.selectedLayerId, viewMode, layersSig]);
+}
+
+function sampleCanvasRgb(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  samples = 64
+): Uint8Array {
+  const out = new Uint8Array(samples * 3);
+  const cols = 8;
+  const rows = Math.max(1, Math.ceil(samples / cols));
+  let idx = 0;
+  for (let r = 0; r < rows && idx < samples; r++) {
+    const py = Math.min(height - 1, Math.floor(((r + 0.5) / rows) * height));
+    for (let c = 0; c < cols && idx < samples; c++) {
+      const px = Math.min(width - 1, Math.floor(((c + 0.5) / cols) * width));
+      const p = ctx.getImageData(px, py, 1, 1).data;
+      out[idx * 3] = p[0];
+      out[idx * 3 + 1] = p[1];
+      out[idx * 3 + 2] = p[2];
+      idx++;
+    }
+  }
+  return out;
+}
+
+function computeMeanRgbDelta(before: Uint8Array, after: Uint8Array): number {
+  const len = Math.min(before.length, after.length);
+  if (len === 0) return 0;
+  let sum = 0;
+  for (let i = 0; i < len; i++) {
+    sum += Math.abs(after[i] - before[i]);
+  }
+  return sum / len;
 }
 
 let sharedWorkCanvas: HTMLCanvasElement | null = null;
@@ -1032,10 +1119,26 @@ export async function renderPhotoToCanvas(
   photo: PhotoAsset,
   outputCanvas: HTMLCanvasElement,
   options?: RenderResultOptions
-): Promise<{ width: number; height: number; layersApplied: number; stale?: boolean }> {
+): Promise<{
+  width: number;
+  height: number;
+  layersApplied: number;
+  renderVersion: number;
+  pixelsModified: boolean;
+  meanDelta: number;
+  stale?: boolean;
+}> {
   const img = await getCachedImage(photo.src);
   if (options?.isStale?.()) {
-    return { width: outputCanvas.width, height: outputCanvas.height, layersApplied: 0, stale: true };
+    return {
+      width: outputCanvas.width,
+      height: outputCanvas.height,
+      layersApplied: 0,
+      renderVersion: globalRenderVersion,
+      pixelsModified: false,
+      meanDelta: 0,
+      stale: true,
+    };
   }
 
   const natW = img.naturalWidth || photo.width || 1200;
@@ -1052,12 +1155,22 @@ export async function renderPhotoToCanvas(
 
   const ctx = outputCanvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) {
-    return { width: targetW, height: targetH, layersApplied: 0 };
+    return {
+      width: targetW,
+      height: targetH,
+      layersApplied: 0,
+      renderVersion: globalRenderVersion,
+      pixelsModified: false,
+      meanDelta: 0,
+    };
   }
 
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = "source-over";
   ctx.drawImage(img, 0, 0, targetW, targetH);
+
+  const shouldMeasure = !options?.bypassAllLayers;
+  const beforeSample = shouldMeasure ? sampleCanvasRgb(ctx, targetW, targetH, 64) : null;
 
   let layersApplied = 0;
 
@@ -1069,7 +1182,15 @@ export async function renderPhotoToCanvas(
     try {
       for (const layer of photo.layers) {
         if (options?.isStale?.()) {
-          return { width: targetW, height: targetH, layersApplied, stale: true };
+          return {
+            width: targetW,
+            height: targetH,
+            layersApplied,
+            renderVersion: globalRenderVersion,
+            pixelsModified: false,
+            meanDelta: 0,
+            stale: true,
+          };
         }
         if (!layer.visible || layer.opacity <= 0) continue;
 
@@ -1141,7 +1262,15 @@ export async function renderPhotoToCanvas(
             layer.mask.expand ?? 0
           );
           if (options?.isStale?.()) {
-            return { width: targetW, height: targetH, layersApplied, stale: true };
+            return {
+              width: targetW,
+              height: targetH,
+              layersApplied,
+              renderVersion: globalRenderVersion,
+              pixelsModified: false,
+              meanDelta: 0,
+              stale: true,
+            };
           }
           if (alphaMask) {
             workCtx.save();
@@ -1164,6 +1293,56 @@ export async function renderPhotoToCanvas(
     }
   }
 
+  let meanDelta = 0;
+  let pixelsModified = false;
+  let renderVersion = globalRenderVersion;
+
+  if (shouldMeasure && beforeSample) {
+    const afterSample = sampleCanvasRgb(ctx, targetW, targetH, 64);
+    meanDelta = computeMeanRgbDelta(beforeSample, afterSample);
+    pixelsModified = meanDelta > 0.05;
+    renderVersion = ++globalRenderVersion;
+
+    if (typeof window !== "undefined") {
+      const targetLayer =
+        photo.layers.find((l) => l.id === photo.selectedLayerId) ??
+        photo.layers.find((l) => l.type === "color" && !(l.mask.enabled && l.mask.dataUrl)) ??
+        photo.layers[photo.layers.length - 1] ??
+        null;
+
+      const snapshot: RenderDebugSnapshot = {
+        renderVersion,
+        width: targetW,
+        height: targetH,
+        layersApplied,
+        pixelsModified,
+        meanDelta: Number(meanDelta.toFixed(2)),
+        selectedLayerName: targetLayer?.name ?? null,
+        selectedLayerMasked: Boolean(targetLayer?.mask.enabled && targetLayer?.mask.dataUrl),
+        exposure: targetLayer?.develop.exposure ?? null,
+        colorWheels: targetLayer?.colorWheels ?? null,
+        renderKey: options?.renderKey ?? "",
+        ts: Date.now(),
+      };
+      window.__RIVAS_RENDER_DEBUG__ = snapshot;
+
+      const debugFlag =
+        process.env.NODE_ENV !== "production" ||
+        (() => {
+          try {
+            return window.localStorage.getItem("rivas_debug_render") === "1";
+          } catch {
+            return false;
+          }
+        })();
+      if (debugFlag) {
+        console.debug(
+          `[RivasRender #${renderVersion}] ${targetW}x${targetH} · ${layersApplied}L · Δ=${snapshot.meanDelta} · modified=${pixelsModified} · layer="${snapshot.selectedLayerName ?? "none"}"${snapshot.selectedLayerMasked ? " [MSK]" : ""} · EV=${snapshot.exposure?.toFixed(2) ?? "—"}`
+        );
+      }
+    }
+  }
+
   // Ruby-red Quick Mask preview overlays (Capture One / Photoshop style)
   if (options?.showMaskOverlays) {
     const overlayLayers = photo.layers.filter((l) => l.mask.overlayVisible);
@@ -1175,7 +1354,15 @@ export async function renderPhotoToCanvas(
 
       for (const layer of overlayLayers) {
         if (options?.isStale?.()) {
-          return { width: targetW, height: targetH, layersApplied, stale: true };
+          return {
+            width: targetW,
+            height: targetH,
+            layersApplied,
+            renderVersion,
+            pixelsModified,
+            meanDelta,
+            stale: true,
+          };
         }
         if (!tctx) continue;
         tctx.clearRect(0, 0, targetW, targetH);
@@ -1190,7 +1377,15 @@ export async function renderPhotoToCanvas(
             layer.mask.expand ?? 0
           );
           if (options?.isStale?.()) {
-            return { width: targetW, height: targetH, layersApplied, stale: true };
+            return {
+              width: targetW,
+              height: targetH,
+              layersApplied,
+              renderVersion,
+              pixelsModified,
+              meanDelta,
+              stale: true,
+            };
           }
           if (!alphaMask) continue;
           tctx.fillStyle = "rgba(224, 62, 62, 0.56)";
@@ -1209,7 +1404,7 @@ export async function renderPhotoToCanvas(
     }
   }
 
-  return { width: targetW, height: targetH, layersApplied };
+  return { width: targetW, height: targetH, layersApplied, renderVersion, pixelsModified, meanDelta };
 }
 
 /**

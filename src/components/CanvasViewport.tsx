@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Brush,
   Eye,
@@ -19,7 +19,11 @@ import {
   PhotoAsset,
   ViewMode,
 } from "@/types/editor";
-import { computeHistogram, renderPhotoToCanvas } from "@/engine/renderEngine";
+import {
+  computeHistogram,
+  computePhotoRenderKey,
+  renderPhotoToCanvas,
+} from "@/engine/renderEngine";
 import { clamp } from "@/lib/utils";
 
 interface CanvasViewportProps {
@@ -76,6 +80,11 @@ export function CanvasViewport({
     h: 1152,
   });
   const [layersApplied, setLayersApplied] = useState(0);
+  const [renderDebug, setRenderDebug] = useState<{
+    version: number;
+    modified: boolean;
+    meanDelta: number;
+  }>({ version: 0, modified: false, meanDelta: 0 });
 
   // Zoom & Pan state scoped to active photo so switching resets cleanly without an effect
   const activePhotoId = photo?.id ?? null;
@@ -181,13 +190,20 @@ export function CanvasViewport({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePhotoId, photoSrc, viewMode]);
 
+  const renderKey = useMemo(
+    () => (photo ? computePhotoRenderKey(photo, viewMode) : ""),
+    [photo, viewMode]
+  );
+
   const latestRenderRef = useRef<{
     photo: PhotoAsset;
     viewMode: ViewMode;
     isInteracting: boolean;
+    renderKey: string;
   } | null>(null);
+  const lastDrawTsRef = useRef(0);
 
-  // Clean up any pending rAF on unmount only (avoid starving frames on rapid slider drags)
+  // Clean up any pending rAF on unmount
   useEffect(() => {
     return () => {
       if (renderRafRef.current !== null) {
@@ -197,22 +213,29 @@ export function CanvasViewport({
     };
   }, []);
 
-  // Non-starving rAF render pipeline for After canvas:
-  // - Coalesces rapid slider/wheel updates to at most one frame per vsync without cancelling in-flight vsyncs
-  // - While dragging (`isInteracting`), renders a 1400px working proxy and skips heavy histogram/spinner churn
-  // - On pointerup / commit, renders full native resolution (`maxEdge: 0`) and refreshes histogram once
+  // Zero-delay rAF render pipeline keyed explicitly on photo + renderKey + viewMode + isInteracting:
+  // - Cancels stale pending rAF frames whenever a newer renderKey arrives
+  // - Draws immediately on first tick / >=16ms elapsed / final commit for zero perceptible drag delay
+  // - While dragging (`isInteracting`), renders a 1400px working proxy and defers histogram until pointerup
   useEffect(() => {
     if (!photo) return;
-    latestRenderRef.current = { photo, viewMode, isInteracting };
+    latestRenderRef.current = { photo, viewMode, isInteracting, renderKey };
 
-    if (renderRafRef.current !== null) return;
-
-    renderRafRef.current = window.requestAnimationFrame(async () => {
+    if (renderRafRef.current !== null) {
+      window.cancelAnimationFrame(renderRafRef.current);
       renderRafRef.current = null;
+    }
+
+    const scheduledToken = ++renderTokenRef.current;
+
+    const executeRender = async () => {
+      renderRafRef.current = null;
+      if (scheduledToken !== renderTokenRef.current) return;
       const job = latestRenderRef.current;
       if (!job) return;
 
-      const token = ++renderTokenRef.current;
+      lastDrawTsRef.current = performance.now();
+      const token = scheduledToken;
       const afterTarget =
         job.viewMode === "side-by-side" ? sideAfterRef.current : afterCanvasRef.current;
       if (!afterTarget) return;
@@ -226,12 +249,18 @@ export function CanvasViewport({
           maxEdge: job.isInteracting ? 1400 : 0,
           showMaskOverlays: true,
           bypassAllLayers: false,
+          renderKey: job.renderKey,
           isStale: () => token !== renderTokenRef.current,
         });
         if (result.stale || token !== renderTokenRef.current) return;
 
         setRenderedSize({ w: result.width, h: result.height });
         setLayersApplied(result.layersApplied);
+        setRenderDebug({
+          version: result.renderVersion,
+          modified: result.pixelsModified,
+          meanDelta: result.meanDelta,
+        });
         if (!job.isInteracting) {
           onHistogramRef.current(computeHistogram(afterTarget, 96));
         }
@@ -242,8 +271,19 @@ export function CanvasViewport({
           setRendering(false);
         }
       }
-    });
-  }, [photo, viewMode, isInteracting]);
+    };
+
+    const elapsed = performance.now() - lastDrawTsRef.current;
+    if (!isInteracting || elapsed >= 16) {
+      queueMicrotask(() => {
+        void executeRender();
+      });
+    } else {
+      renderRafRef.current = window.requestAnimationFrame(() => {
+        void executeRender();
+      });
+    }
+  }, [photo, renderKey, viewMode, isInteracting]);
 
   const computeNormalizedPointer = useCallback((clientX: number, clientY: number) => {
     const el = imageFrameRef.current;
@@ -458,6 +498,10 @@ export function CanvasViewport({
               <div className="relative flex h-full items-center justify-center overflow-hidden rounded-[5px] border border-white/[0.08] bg-[#0b0b0d]">
                 <canvas
                   ref={sideAfterRef}
+                  data-render-version={renderDebug.version}
+                  data-layers-applied={layersApplied}
+                  data-pixels-modified={String(renderDebug.modified)}
+                  data-mean-delta={renderDebug.meanDelta.toFixed(2)}
                   className="max-h-full max-w-full object-contain"
                 />
                 <span className="pointer-events-none absolute left-2.5 top-2 font-mono text-[11px] font-normal tracking-[-0.006em] text-[#fc5f2b] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
@@ -503,6 +547,10 @@ export function CanvasViewport({
               {/* After (full composited stack) */}
               <canvas
                 ref={afterCanvasRef}
+                data-render-version={renderDebug.version}
+                data-layers-applied={layersApplied}
+                data-pixels-modified={String(renderDebug.modified)}
+                data-mean-delta={renderDebug.meanDelta.toFixed(2)}
                 className="block h-full w-full object-contain"
               />
 
@@ -595,6 +643,14 @@ export function CanvasViewport({
           <span className="hidden font-mono text-[11px] font-normal tracking-[-0.006em] tabular-nums text-[#71717a] md:inline">
             {layersApplied}L
           </span>
+          {process.env.NODE_ENV !== "production" && (
+            <span
+              title={`ImageData Δ=${renderDebug.meanDelta.toFixed(2)} (${renderDebug.modified ? "modificado" : "sin cambios"})`}
+              className="hidden font-mono text-[10px] font-normal tracking-[-0.006em] tabular-nums text-[#fc5f2b]/80 md:inline"
+            >
+              v{renderDebug.version}
+            </span>
+          )}
 
           <div className="mx-1 hidden h-3.5 w-[1px] bg-white/[0.08] md:block" />
 

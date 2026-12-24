@@ -234,9 +234,28 @@ export function InspectorPanel({
           </h2>
         </div>
         <div className="flex items-center gap-1.5">
+          {selectedLayer && (
+            <span
+              className={`rounded-[4px] px-1 py-[1px] font-mono text-[9.5px] uppercase tracking-[-0.006em] ${
+                !selectedLayer.visible || selectedLayer.opacity <= 0
+                  ? "bg-[#fc5f2b]/18 text-[#fc5f2b]"
+                  : selectedLayer.mask.enabled && selectedLayer.mask.dataUrl
+                    ? "bg-white/[0.08] text-[#e4e4e7]"
+                    : "text-[#52525b]"
+              }`}
+            >
+              {!selectedLayer.visible
+                ? "Oculta"
+                : selectedLayer.opacity <= 0
+                  ? "0%"
+                  : selectedLayer.mask.enabled && selectedLayer.mask.dataUrl
+                    ? "MSK"
+                    : "Global"}
+            </span>
+          )}
           <span
             title="Capa destino activa"
-            className="max-w-[140px] truncate font-mono text-[10.5px] tracking-[-0.006em] text-[#71717a]"
+            className="max-w-[120px] truncate font-mono text-[10.5px] tracking-[-0.006em] text-[#71717a]"
           >
             {selectedLayer ? selectedLayer.name : "Sin capa"}
           </span>
