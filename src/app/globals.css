@@ -144,21 +144,22 @@ body {
   background-size: 200px 200px;
 }
 
-/* Gentle cinematic slow Ken Burns motion for offline hero backdrop */
+/* Gentle cinematic slow Ken Burns motion for hero backdrop (GPU-only transform) */
 @keyframes cinemaDrift {
   0% {
-    transform: scale(1.01) translate3d(0, 0, 0);
+    transform: scale(1.02) translate3d(-0.6%, -0.4%, 0);
   }
   50% {
-    transform: scale(1.06) translate3d(-0.8%, -0.5%, 0);
+    transform: scale(1.065) translate3d(0.7%, -0.7%, 0);
   }
   100% {
-    transform: scale(1.01) translate3d(0, 0, 0);
+    transform: scale(1.035) translate3d(-0.4%, 0.6%, 0);
   }
 }
 
 .animate-cinema-drift {
-  animation: cinemaDrift 22s ease-in-out infinite;
+  animation: cinemaDrift 26s ease-in-out infinite alternate;
+  will-change: transform;
 }
 
 /* Tactile press feedback */
@@ -265,5 +266,11 @@ input[type="range"].c1-range:focus-visible::-moz-range-thumb {
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .animate-cinema-drift {
+    animation: none !important;
+    transform: scale(1.02) translate3d(0, 0, 0) !important;
+    will-change: auto;
   }
 }

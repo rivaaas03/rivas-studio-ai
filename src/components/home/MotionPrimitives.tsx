@@ -27,29 +27,43 @@ export function WordsPullUp({
   const words = text.split(" ");
 
   return (
-    <span className={`inline-flex flex-wrap items-start ${className}`}>
+    <span className={`group/brand inline-flex flex-wrap items-start ${className}`}>
       {words.map((word, i) => (
         <span
           key={`${word}-${i}`}
-          className="inline-block overflow-hidden pb-[0.06em] pt-[0.04em]"
+          className="inline-flex items-start"
         >
-          <motion.span
-            initial={{ y: "105%", opacity: 0 }}
-            animate={{ y: "0%", opacity: 1 }}
-            transition={{
-              duration: 0.9,
-              delay: delay + i * 0.09,
-              ease: EXPO_OUT,
-            }}
-            className="inline-block"
-          >
-            {word}
-            {i === words.length - 1 && superscriptSuffix ? (
-              <sup className="ml-[0.04em] align-super font-normal text-[0.34em] leading-none text-[#fc5f2b]">
+          <span className="inline-block overflow-hidden pb-[0.06em] pt-[0.04em]">
+            <motion.span
+              initial={{ y: "105%", opacity: 0 }}
+              animate={{ y: "0%", opacity: 1 }}
+              transition={{
+                duration: 0.9,
+                delay: delay + i * 0.09,
+                ease: EXPO_OUT,
+              }}
+              className="inline-block will-change-transform"
+            >
+              {word}
+            </motion.span>
+          </span>
+          {i === words.length - 1 && superscriptSuffix ? (
+            <motion.span
+              aria-hidden="true"
+              initial={{ opacity: 0, scale: 0.65, rotate: -55 }}
+              animate={{ opacity: 1, scale: 1, rotate: 0 }}
+              transition={{
+                duration: 0.85,
+                delay: delay + i * 0.09 + 0.24,
+                ease: EXPO_OUT,
+              }}
+              className="ml-[0.05em] mt-[0.08em] inline-flex items-start justify-center origin-center select-none leading-none will-change-transform"
+            >
+              <span className="block origin-center font-normal text-[0.36em] leading-[0.85] text-[#fc5f2b] transition-transform duration-[1400ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-hover/brand:rotate-[180deg]">
                 {superscriptSuffix}
-              </sup>
-            ) : null}
-          </motion.span>
+              </span>
+            </motion.span>
+          ) : null}
         </span>
       ))}
     </span>

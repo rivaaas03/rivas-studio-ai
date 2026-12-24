@@ -3,7 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { motion, useInView } from "framer-motion";
+import { motion, MotionConfig, useInView } from "framer-motion";
 import {
   ScrollOpacityText,
   WordsPullUp,
@@ -11,6 +11,7 @@ import {
 } from "./MotionPrimitives";
 
 const EXPO_OUT = [0.16, 1, 0.3, 1] as const;
+const MAX_PARALLAX_PX = 12;
 
 const NAV_ITEMS = [
   { label: "Sesiones", href: "#modulos" },
@@ -48,81 +49,231 @@ const MODULE_ROWS = [
 ];
 
 export function HomeHub() {
+  const heroFrameRef = React.useRef<HTMLDivElement | null>(null);
+  const parallaxRef = React.useRef<HTMLDivElement | null>(null);
   const modulesRef = React.useRef<HTMLDivElement | null>(null);
   const modulesInView = useInView(modulesRef, { once: true, amount: "some" });
+  const [hoveredNav, setHoveredNav] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    const heroEl = heroFrameRef.current;
+    const layerEl = parallaxRef.current;
+    if (!heroEl || !layerEl) return;
+
+    const coarseQuery = window.matchMedia("(pointer: coarse)");
+    const reducedQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+    if (coarseQuery.matches || reducedQuery.matches) {
+      layerEl.style.transform = "translate3d(0px, 0px, 0) scale(1.04)";
+      return;
+    }
+
+    let rafId: number | null = null;
+    let targetX = 0;
+    let targetY = 0;
+    let currentX = 0;
+    let currentY = 0;
+
+    const step = () => {
+      const dx = targetX - currentX;
+      const dy = targetY - currentY;
+      currentX += dx * 0.07;
+      currentY += dy * 0.07;
+
+      layerEl.style.transform = `translate3d(${currentX.toFixed(2)}px, ${currentY.toFixed(2)}px, 0) scale(1.04)`;
+
+      if (Math.abs(dx) > 0.05 || Math.abs(dy) > 0.05) {
+        rafId = window.requestAnimationFrame(step);
+      } else {
+        currentX = targetX;
+        currentY = targetY;
+        layerEl.style.transform = `translate3d(${currentX.toFixed(2)}px, ${currentY.toFixed(2)}px, 0) scale(1.04)`;
+        rafId = null;
+      }
+    };
+
+    const schedule = () => {
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(step);
+      }
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse" && e.pointerType !== "pen") return;
+      const rect = heroEl.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+      const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+      const clampedX = Math.max(-1, Math.min(1, nx));
+      const clampedY = Math.max(-1, Math.min(1, ny));
+      // Subtle inverted drift for natural optical depth
+      targetX = -clampedX * MAX_PARALLAX_PX;
+      targetY = -clampedY * MAX_PARALLAX_PX;
+      schedule();
+    };
+
+    const handlePointerLeave = () => {
+      targetX = 0;
+      targetY = 0;
+      schedule();
+    };
+
+    const handleReducedChange = () => {
+      if (reducedQuery.matches) {
+        if (rafId !== null) {
+          window.cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+        targetX = 0;
+        targetY = 0;
+        currentX = 0;
+        currentY = 0;
+        layerEl.style.transform = "translate3d(0px, 0px, 0) scale(1.04)";
+      }
+    };
+
+    heroEl.addEventListener("pointermove", handlePointerMove, { passive: true });
+    heroEl.addEventListener("pointerleave", handlePointerLeave, { passive: true });
+    reducedQuery.addEventListener("change", handleReducedChange);
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      heroEl.removeEventListener("pointermove", handlePointerMove);
+      heroEl.removeEventListener("pointerleave", handlePointerLeave);
+      reducedQuery.removeEventListener("change", handleReducedChange);
+    };
+  }, []);
 
   return (
-    <div className="min-h-screen w-full bg-[#0b0b0d] font-sans text-[#f4f4f5]">
-      {/* =======================================================
-          SECTION 1: HERO (Floating pill nav + 15px matte frame)
-          ======================================================= */}
-      <section className="flex min-h-[100svh] w-full bg-[#0b0b0d] p-3 md:p-5">
-        <div className="noise-overlay relative flex w-full flex-col justify-between overflow-hidden rounded-[15px] border border-white/[0.08] bg-[#111113]">
-          {/* Cinematic background with offline graceful fallback */}
-          <div className="pointer-events-none absolute inset-0 overflow-hidden">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/home/hero-cinema.jpg"
-              alt="Estudio fotográfico editorial minimalista"
-              className="animate-cinema-drift h-full w-full object-cover object-center"
-            />
-            <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/10 to-black/88" />
-            <div className="absolute inset-0 bg-gradient-to-r from-black/45 via-transparent to-black/35" />
-          </div>
-
-          {/* Contained Floating Pill Navigation (#18181b, rounded-[15px]) */}
-          <div className="relative z-20 flex justify-center px-2.5 pt-4 sm:px-4 md:pt-6">
-            <nav
-              aria-label="Navegación principal"
-              className="flex max-w-full items-center gap-0.5 overflow-x-auto rounded-[15px] border border-white/[0.08] bg-[#18181b]/92 px-1.5 py-1 shadow-[0_2px_2px_rgba(0,0,0,0.05)] backdrop-blur-md [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:gap-2 sm:px-2.5 sm:py-1.5"
-            >
-              {NAV_ITEMS.map((item) => {
-                const cls =
-                  "studio-press shrink-0 whitespace-nowrap rounded-[7.5px] px-2 py-1.5 text-[11.5px] font-normal tracking-[-0.005em] text-[#a1a1aa] transition-colors hover:bg-white/[0.06] hover:text-[#f4f4f5] sm:px-3 sm:text-[13px]";
-                return item.href.startsWith("/") ? (
-                  <Link key={item.label} href={item.href} className={cls}>
-                    {item.label}
-                  </Link>
-                ) : (
-                  <a key={item.label} href={item.href} className={cls}>
-                    {item.label}
-                  </a>
-                );
-              })}
-            </nav>
-          </div>
-
-          {/* Bottom Hero Editorial Grid: Display Rivas* (Inter Tight 400) + Copy & Coral CTA */}
-          <div className="relative z-20 flex flex-col justify-end gap-8 px-6 pb-8 pt-24 sm:px-10 md:flex-row md:items-end md:justify-between md:px-12 md:pb-12">
-            <h1 className="type-display text-[clamp(4.4rem,15.5vw,12.5rem)] font-normal leading-[1.0] tracking-[-0.025em] text-[#f4f4f5]">
-              <WordsPullUp text="Rivas" superscriptSuffix="*" />
-            </h1>
-
+    <MotionConfig reducedMotion="user">
+      <div className="min-h-screen w-full bg-[#0b0b0d] font-sans text-[#f4f4f5]">
+        {/* =======================================================
+            SECTION 1: HERO (Floating pill nav + 15px matte frame)
+            ======================================================= */}
+        <section className="flex min-h-[100svh] w-full bg-[#0b0b0d] p-3 md:p-5">
+          <div
+            ref={heroFrameRef}
+            className="noise-overlay relative flex w-full flex-col justify-between overflow-hidden rounded-[15px] border border-white/[0.08] bg-[#111113]"
+          >
+            {/* Cinematic background: fade/scale entrance + pointer parallax + slow Ken Burns loop */}
             <motion.div
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.8, delay: 0.22, ease: EXPO_OUT }}
-              className="flex max-w-sm flex-col items-start gap-5 md:mb-4"
+              initial={{ opacity: 0, scale: 1.035 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ duration: 1.15, ease: EXPO_OUT }}
+              className="pointer-events-none absolute inset-0 overflow-hidden will-change-transform"
             >
-              <p className="text-[14px] font-normal leading-[1.45] tracking-[-0.005em] text-[#f4f4f5]/78 md:text-[15px]">
-                Tu estudio de retoque editorial y flujo inteligente. Piel, ropa, ojos y
-                fondo bajo control no destructivo en capas.
-              </p>
-
-              <Link
-                href="/studio"
-                id="btn-hero-enter-studio"
-                className="studio-press group inline-flex items-center gap-3 rounded-full bg-[#fc5f2b] py-1.5 pl-5 pr-1.5 text-[13.5px] font-medium tracking-[-0.005em] text-white shadow-[0_2px_2px_rgba(0,0,0,0.05)] hover:bg-[#ff7142]"
+              <div
+                ref={parallaxRef}
+                style={{ transform: "translate3d(0px, 0px, 0) scale(1.04)" }}
+                className="h-full w-full will-change-transform"
               >
-                <span>Entrar al estudio</span>
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#111113] text-[#f4f4f5] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-0.5">
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </span>
-              </Link>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/home/hero-cinema.jpg"
+                  alt="Estudio fotográfico editorial minimalista"
+                  className="animate-cinema-drift h-full w-full object-cover object-center"
+                />
+              </div>
+              <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/10 to-black/88" />
+              <div className="absolute inset-0 bg-gradient-to-r from-black/45 via-transparent to-black/35" />
             </motion.div>
+
+            {/* Contained Floating Pill Navigation (#18181b, rounded-[15px]) with sliding hover pill */}
+            <motion.div
+              initial={{ opacity: 0, y: -14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.78, delay: 0.12, ease: EXPO_OUT }}
+              className="relative z-20 flex justify-center px-2.5 pt-4 will-change-transform sm:px-4 md:pt-6"
+            >
+              <nav
+                aria-label="Navegación principal"
+                onMouseLeave={() => setHoveredNav(null)}
+                onBlur={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    setHoveredNav(null);
+                  }
+                }}
+                className="flex max-w-full items-center gap-0.5 overflow-x-auto rounded-[15px] border border-white/[0.08] bg-[#18181b]/88 px-1.5 py-1 shadow-[0_2px_2px_rgba(0,0,0,0.05)] backdrop-blur-md [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:gap-1 sm:px-2 sm:py-1.5"
+              >
+                {NAV_ITEMS.map((item) => {
+                  const isActive = hoveredNav === item.label;
+                  const cls =
+                    "relative shrink-0 whitespace-nowrap rounded-[9px] px-2.5 py-1.5 text-[11.5px] font-normal tracking-[-0.005em] transition-colors duration-200 active:scale-[0.97] sm:px-3.5 sm:text-[13px]";
+                  const textCls = isActive ? "text-[#f4f4f5]" : "text-[#a1a1aa] hover:text-[#f4f4f5]";
+                  const inner = (
+                    <>
+                      {isActive ? (
+                        <motion.span
+                          layoutId="hero-nav-pill"
+                          transition={{
+                            type: "spring",
+                            stiffness: 420,
+                            damping: 34,
+                            mass: 0.75,
+                          }}
+                          className="pointer-events-none absolute inset-0 z-0 rounded-[9px] border border-white/[0.08] bg-white/[0.09]"
+                        />
+                      ) : null}
+                      <span className="relative z-10">{item.label}</span>
+                    </>
+                  );
+
+                  return item.href.startsWith("/") ? (
+                    <Link
+                      key={item.label}
+                      href={item.href}
+                      onMouseEnter={() => setHoveredNav(item.label)}
+                      onFocus={() => setHoveredNav(item.label)}
+                      className={`${cls} ${textCls}`}
+                    >
+                      {inner}
+                    </Link>
+                  ) : (
+                    <a
+                      key={item.label}
+                      href={item.href}
+                      onMouseEnter={() => setHoveredNav(item.label)}
+                      onFocus={() => setHoveredNav(item.label)}
+                      className={`${cls} ${textCls}`}
+                    >
+                      {inner}
+                    </a>
+                  );
+                })}
+              </nav>
+            </motion.div>
+
+            {/* Bottom Hero Editorial Grid: Display Rivas* (Inter Tight 400) + Copy & Coral CTA */}
+            <div className="relative z-20 flex flex-col justify-end gap-8 px-6 pb-8 pt-24 sm:px-10 md:flex-row md:items-end md:justify-between md:px-12 md:pb-12">
+              <h1 className="type-display text-[clamp(4.4rem,15.5vw,12.5rem)] font-normal leading-[1.0] tracking-[-0.025em] text-[#f4f4f5]">
+                <WordsPullUp text="Rivas" superscriptSuffix="*" delay={0.2} />
+              </h1>
+
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.82, delay: 0.36, ease: EXPO_OUT }}
+                className="flex max-w-sm flex-col items-start gap-5 will-change-transform md:mb-4"
+              >
+                <p className="text-[14px] font-normal leading-[1.45] tracking-[-0.005em] text-[#f4f4f5]/78 md:text-[15px]">
+                  Tu estudio de retoque editorial y flujo inteligente. Piel, ropa, ojos y
+                  fondo bajo control no destructivo en capas.
+                </p>
+
+                <Link
+                  href="/studio"
+                  id="btn-hero-enter-studio"
+                  className="group inline-flex items-center gap-3 rounded-full bg-[#fc5f2b] py-1.5 pl-5 pr-1.5 text-[13.5px] font-medium tracking-[-0.005em] text-white shadow-[0_2px_2px_rgba(0,0,0,0.05)] transition-[background-color,transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:bg-[#ff7142] active:scale-[0.98]"
+                >
+                  <span>Entrar al estudio</span>
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#111113] text-[#f4f4f5] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-0.5 group-hover:scale-[1.06]">
+                    <ArrowRight className="h-3.5 w-3.5 transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-0.5" />
+                  </span>
+                </Link>
+              </motion.div>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
 
       {/* =======================================================
           SECTION 2: MANIFIESTO (Flat #111113 card, rounded-[15px])
@@ -246,6 +397,7 @@ export function HomeHub() {
           </footer>
         </div>
       </section>
-    </div>
+      </div>
+    </MotionConfig>
   );
 }
