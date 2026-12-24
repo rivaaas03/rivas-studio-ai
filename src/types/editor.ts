@@ -72,6 +72,23 @@ export interface ColorEditorParams {
   ranges: ColorRangesMap;
 }
 
+export type ColorWheelId = "shadows" | "midtones" | "highlights";
+
+export interface ColorWheelValue {
+  /** Normalized horizontal offset in wheel space (-1..+1) */
+  x: number;
+  /** Normalized vertical offset in wheel space (-1..+1) */
+  y: number;
+  /** Tonal luminance / lift-gamma-gain shift (-100..+100) */
+  luminance: number;
+}
+
+export interface ColorWheelsParams {
+  shadows: ColorWheelValue;
+  midtones: ColorWheelValue;
+  highlights: ColorWheelValue;
+}
+
 export interface DetailParams {
   /** Mid-frequency local contrast & volume (-100 to +100) */
   clarity: number;
@@ -163,6 +180,7 @@ export interface StudioPreset {
   builtIn?: boolean;
   develop: Partial<DevelopParams>;
   curves?: Partial<CurvesParams>;
+  colorWheels?: Partial<ColorWheelsParams>;
   colorEditor?: ColorEditorParams;
   detail?: Partial<DetailParams>;
   effects?: Partial<EffectsParams>;
@@ -181,6 +199,8 @@ export interface EditorLayer {
   develop: DevelopParams;
   /** RGB & per-channel tone curves */
   curves: CurvesParams;
+  /** 3-Way Color Balance wheels (Shadows, Midtones, Highlights) */
+  colorWheels: ColorWheelsParams;
   /** HSL color slices & Skin Tone protection */
   colorEditor: ColorEditorParams;
   /** Mid/fine-frequency micro-contrast */

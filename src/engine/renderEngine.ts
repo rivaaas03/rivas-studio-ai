@@ -1,5 +1,6 @@
 import {
   ColorEditorParams,
+  ColorWheelsParams,
   CurvesParams,
   DetailParams,
   DevelopParams,
@@ -13,12 +14,14 @@ import {
   BLEND_MODE_COMPOSITE,
   COLOR_RANGE_META,
   hasColorEditorAdjustments,
+  hasColorWheelsAdjustments,
   hasCurvesAdjustments,
   hasDetailAdjustments,
   hasDevelopAdjustments,
   hasEffectsAdjustments,
   hasZoneAdjustments,
 } from "./defaults";
+import { wheelValueToChromaOffset } from "./colorWheelUtils";
 import { buildCurveLut, isIdentityCurve } from "./curveUtils";
 import { refineGrayscaleMaskCanvas } from "./maskUtils";
 import { getSamplePortraitAnchors } from "./segmentationEngine";
@@ -236,6 +239,64 @@ function applyCurvesToPixels(data: Uint8ClampedArray, curves: CurvesParams): voi
     data[i] = r;
     data[i + 1] = g;
     data[i + 2] = b;
+  }
+}
+
+// ------------------------------------------------------------------
+// 2b. 3-Way Color Balance Wheels (Shadows / Midtones / Highlights)
+// ------------------------------------------------------------------
+function applyColorWheelsToPixels(
+  data: Uint8ClampedArray,
+  cw: ColorWheelsParams
+): void {
+  const [shR, shG, shB] = wheelValueToChromaOffset(cw.shadows);
+  const [midR, midG, midB] = wheelValueToChromaOffset(cw.midtones);
+  const [hiR, hiG, hiB] = wheelValueToChromaOffset(cw.highlights);
+
+  const shLum = (cw.shadows.luminance / 100) * 0.28;
+  const midLum = (cw.midtones.luminance / 100) * 0.26;
+  const hiLum = (cw.highlights.luminance / 100) * 0.30;
+
+  const hasSh = Math.abs(shR) + Math.abs(shG) + Math.abs(shB) + Math.abs(shLum) > 0.0005;
+  const hasMid = Math.abs(midR) + Math.abs(midG) + Math.abs(midB) + Math.abs(midLum) > 0.0005;
+  const hasHi = Math.abs(hiR) + Math.abs(hiG) + Math.abs(hiB) + Math.abs(hiLum) > 0.0005;
+  if (!hasSh && !hasMid && !hasHi) return;
+
+  const chromaStrength = 0.26;
+
+  for (let i = 0; i < data.length; i += 4) {
+    let r = data[i] / 255;
+    let g = data[i + 1] / 255;
+    let b = data[i + 2] / 255;
+
+    const luma = clamp(0.2126 * r + 0.7152 * g + 0.0722 * b, 0, 1);
+
+    if (hasSh) {
+      const wSh = Math.pow(clamp(1 - luma * 1.15, 0, 1), 1.75);
+      // Soft lift in shadows while slightly guarding pure digital black
+      r += (shR * chromaStrength + shLum) * wSh;
+      g += (shG * chromaStrength + shLum) * wSh;
+      b += (shB * chromaStrength + shLum) * wSh;
+    }
+
+    if (hasMid) {
+      const wMid = Math.max(0, 4 * luma * (1 - luma));
+      r += (midR * chromaStrength + midLum) * wMid;
+      g += (midG * chromaStrength + midLum) * wMid;
+      b += (midB * chromaStrength + midLum) * wMid;
+    }
+
+    if (hasHi) {
+      const wHi = Math.pow(clamp((luma - 0.12) / 0.88, 0, 1), 1.65);
+      // Gentle gain roll-off so highlights stay silky
+      r += (hiR * chromaStrength + hiLum) * wHi;
+      g += (hiG * chromaStrength + hiLum) * wHi;
+      b += (hiB * chromaStrength + hiLum) * wHi;
+    }
+
+    data[i] = clamp(Math.round(r * 255), 0, 255);
+    data[i + 1] = clamp(Math.round(g * 255), 0, 255);
+    data[i + 2] = clamp(Math.round(b * 255), 0, 255);
   }
 }
 
@@ -946,6 +1007,7 @@ export async function renderPhotoToCanvas(
 
       const needsDevelop = hasDevelopAdjustments(layer.develop);
       const needsCurves = hasCurvesAdjustments(layer.curves);
+      const needsColorWheels = hasColorWheelsAdjustments(layer.colorWheels);
       const needsColorEditor = hasColorEditorAdjustments(layer.colorEditor);
       const needsDetail = hasDetailAdjustments(layer.detail);
       const needsEffects = hasEffectsAdjustments(layer.effects);
@@ -954,6 +1016,7 @@ export async function renderPhotoToCanvas(
       if (
         !needsDevelop &&
         !needsCurves &&
+        !needsColorWheels &&
         !needsColorEditor &&
         !needsDetail &&
         !needsEffects &&
@@ -968,14 +1031,17 @@ export async function renderPhotoToCanvas(
       workCtx.clearRect(0, 0, targetW, targetH);
       workCtx.drawImage(outputCanvas, 0, 0, targetW, targetH);
 
-      // Single pixel readback pass for Develop + Curves LUT + Color Editor HSL
-      if (needsDevelop || needsCurves || needsColorEditor) {
+      // Single pixel readback pass for Develop + Curves LUT + Color Wheels + Color Editor HSL
+      if (needsDevelop || needsCurves || needsColorWheels || needsColorEditor) {
         const imgData = workCtx.getImageData(0, 0, targetW, targetH);
         if (needsDevelop) {
           applyDevelopToPixels(imgData.data, layer.develop);
         }
         if (needsCurves) {
           applyCurvesToPixels(imgData.data, layer.curves);
+        }
+        if (needsColorWheels) {
+          applyColorWheelsToPixels(imgData.data, layer.colorWheels);
         }
         if (needsColorEditor) {
           applyColorEditorToPixels(imgData.data, layer.colorEditor);

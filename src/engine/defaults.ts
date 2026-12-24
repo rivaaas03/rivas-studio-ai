@@ -4,6 +4,7 @@ import {
   ColorEditorParams,
   ColorRangeId,
   ColorRangesMap,
+  ColorWheelsParams,
   CurvesParams,
   DetailParams,
   DevelopParams,
@@ -205,6 +206,37 @@ export function cloneColorEditor(ce?: ColorEditorParams): ColorEditorParams {
   };
 }
 
+export function createDefaultColorWheels(): ColorWheelsParams {
+  return {
+    shadows: { x: 0, y: 0, luminance: 0 },
+    midtones: { x: 0, y: 0, luminance: 0 },
+    highlights: { x: 0, y: 0, luminance: 0 },
+  };
+}
+
+export function cloneColorWheels(cw?: Partial<ColorWheelsParams>): ColorWheelsParams {
+  const clampWheel = (v?: { x?: number; y?: number; luminance?: number }) => {
+    const rawX = typeof v?.x === "number" && Number.isFinite(v.x) ? v.x : 0;
+    const rawY = typeof v?.y === "number" && Number.isFinite(v.y) ? v.y : 0;
+    const mag = Math.hypot(rawX, rawY);
+    const scale = mag > 1 ? 1 / mag : 1;
+    const lum =
+      typeof v?.luminance === "number" && Number.isFinite(v.luminance)
+        ? Math.max(-100, Math.min(100, v.luminance))
+        : 0;
+    return {
+      x: rawX * scale,
+      y: rawY * scale,
+      luminance: lum,
+    };
+  };
+  return {
+    shadows: clampWheel(cw?.shadows),
+    midtones: clampWheel(cw?.midtones),
+    highlights: clampWheel(cw?.highlights),
+  };
+}
+
 export function createSolidMaskDataUrl(fillWhite: boolean, width = 256, height = 320): string {
   if (typeof document === "undefined") {
     return "";
@@ -236,6 +268,7 @@ export function createDefaultLayer(
     mask?: LayerMask;
     develop?: Partial<DevelopParams>;
     curves?: CurvesParams;
+    colorWheels?: Partial<ColorWheelsParams>;
     colorEditor?: ColorEditorParams;
     detail?: Partial<DetailParams>;
     effects?: Partial<EffectsParams>;
@@ -267,6 +300,7 @@ export function createDefaultLayer(
     blendMode: options?.blendMode ?? "normal",
     develop: { ...DEFAULT_DEVELOP, ...(options?.develop ?? {}) },
     curves: cloneCurves(options?.curves),
+    colorWheels: cloneColorWheels(options?.colorWheels),
     colorEditor: cloneColorEditor(options?.colorEditor),
     detail: { ...DEFAULT_DETAIL, ...(options?.detail ?? {}) },
     effects: { ...DEFAULT_EFFECTS, ...(options?.effects ?? {}) },
@@ -304,6 +338,14 @@ export function hasCurvesAdjustments(c?: CurvesParams): boolean {
     !isIdentityCurve(c.g) ||
     !isIdentityCurve(c.b)
   );
+}
+
+export function hasColorWheelsAdjustments(cw?: ColorWheelsParams): boolean {
+  if (!cw) return false;
+  const active = (w?: { x: number; y: number; luminance: number }) =>
+    Boolean(w) &&
+    (Math.hypot(w!.x, w!.y) > 0.004 || Math.abs(w!.luminance) > 0.1);
+  return active(cw.shadows) || active(cw.midtones) || active(cw.highlights);
 }
 
 export function hasColorEditorAdjustments(ce?: ColorEditorParams): boolean {
@@ -360,6 +402,7 @@ export function isLayerEdited(layer: EditorLayer): boolean {
   return (
     hasDevelopAdjustments(layer.develop) ||
     hasCurvesAdjustments(layer.curves) ||
+    hasColorWheelsAdjustments(layer.colorWheels) ||
     hasColorEditorAdjustments(layer.colorEditor) ||
     hasDetailAdjustments(layer.detail) ||
     hasEffectsAdjustments(layer.effects) ||
@@ -377,6 +420,7 @@ export function cloneLayerForSync(
     id: uid("lyr"),
     develop: { ...source.develop },
     curves: cloneCurves(source.curves),
+    colorWheels: cloneColorWheels(source.colorWheels),
     colorEditor: cloneColorEditor(source.colorEditor),
     detail: { ...DEFAULT_DETAIL, ...(source.detail ?? {}) },
     effects: { ...DEFAULT_EFFECTS, ...(source.effects ?? {}) },

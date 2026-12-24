@@ -213,7 +213,7 @@ export function CurveEditor({
     <div className="space-y-2">
       {/* Channel selector bar */}
       <div className="flex items-center justify-between gap-1">
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-0.5">
           {CHANNELS.map((c) => {
             const isActive = channel === c.id;
             const modified = !isIdentityCurve(curves[c.id]);
@@ -226,10 +226,10 @@ export function CurveEditor({
                   setChannel(c.id);
                   setSelectedIdx(null);
                 }}
-                className={`relative flex h-6 items-center gap-1 rounded-[2px] border px-2 font-mono text-[10px] font-semibold transition-colors ${
+                className={`relative flex h-5 items-center gap-1 rounded-[2px] border px-1.5 font-mono text-[9.5px] font-medium transition-colors ${
                   isActive
                     ? c.activeBg
-                    : "border-[#272521] bg-[#1b1b1f] text-[#8e8b84] hover:border-[#3c3934] hover:text-[#efece6]"
+                    : "border-transparent bg-transparent text-[#7c7c85] hover:bg-[#1e1e22] hover:text-[#efece6]"
                 }`}
               >
                 <span>{c.label}</span>
@@ -253,10 +253,9 @@ export function CurveEditor({
               setSelectedIdx(null);
             }}
             title={`Restablecer canal ${activeMeta.label}`}
-            className="flex h-6 items-center gap-1 rounded-[2px] border border-[#272521] bg-[#1b1b1f] px-1.5 text-[9.5px] text-[#a6a299] hover:border-[#3c3934] hover:text-[#efece6] disabled:opacity-35"
+            className="flex h-5 items-center gap-1 rounded-[2px] px-1.5 text-[9.5px] text-[#8e8b84] hover:bg-[#1e1e22] hover:text-[#efece6] disabled:opacity-30"
           >
             <RotateCcw className="h-2.5 w-2.5" />
-            <span>{activeMeta.label}</span>
           </button>
           {anyModified && (
             <button
@@ -266,7 +265,7 @@ export function CurveEditor({
                 setSelectedIdx(null);
               }}
               title="Restablecer todas las curvas"
-              className="rounded-[2px] border border-[#272521] bg-[#1b1b1f] px-1.5 py-1 text-[9.5px] text-[#c6a87c] hover:border-[#c6a87c]/50"
+              className="rounded-[2px] px-1.5 py-0.5 text-[9.5px] text-[#c6a87c] hover:bg-[#1e1e22]"
             >
               Todo
             </button>
@@ -275,7 +274,7 @@ export function CurveEditor({
       </div>
 
       {/* Interactive Spline Graph */}
-      <div className="relative overflow-hidden rounded-[2px] border border-[#272521] bg-[#0a0a0b]">
+      <div className="relative overflow-hidden rounded-[2px] border border-[#242428] bg-[#0b0b0d]">
         <svg
           ref={svgRef}
           viewBox={`0 0 ${VIEW} ${VIEW}`}
@@ -303,16 +302,16 @@ export function CurveEditor({
                 y1={0}
                 x2={f * VIEW}
                 y2={VIEW}
-                stroke="rgba(239,236,230,0.07)"
-                strokeWidth={1}
+                stroke="rgba(239,236,230,0.06)"
+                strokeWidth={0.8}
               />
               <line
                 x1={0}
                 y1={f * VIEW}
                 x2={VIEW}
                 y2={f * VIEW}
-                stroke="rgba(239,236,230,0.07)"
-                strokeWidth={1}
+                stroke="rgba(239,236,230,0.06)"
+                strokeWidth={0.8}
               />
             </React.Fragment>
           ))}
@@ -326,8 +325,8 @@ export function CurveEditor({
             y1={VIEW}
             x2={VIEW}
             y2={0}
-            stroke="rgba(239,236,230,0.18)"
-            strokeWidth={1}
+            stroke="rgba(239,236,230,0.16)"
+            strokeWidth={0.9}
             strokeDasharray="3 3"
           />
 
@@ -336,7 +335,7 @@ export function CurveEditor({
             d={curvePath}
             fill="none"
             stroke={activeMeta.stroke}
-            strokeWidth={1.8}
+            strokeWidth={1.6}
             strokeLinecap="round"
             strokeLinejoin="round"
           />
@@ -352,10 +351,10 @@ export function CurveEditor({
                 key={`${idx}-${pt.x.toFixed(3)}`}
                 cx={cx}
                 cy={cy}
-                r={isSel ? 5.2 : 4}
-                fill={isSel ? activeMeta.stroke : "#0a0a0b"}
+                r={isSel ? 4.6 : 3.6}
+                fill={isSel ? activeMeta.stroke : "#0b0b0d"}
                 stroke={activeMeta.stroke}
-                strokeWidth={1.8}
+                strokeWidth={1.5}
                 onDoubleClick={(e) => {
                   e.stopPropagation();
                   if (!isEnd) removePointAt(idx);
@@ -372,17 +371,17 @@ export function CurveEditor({
         </svg>
       </div>
 
-      {/* Numeric IN / OUT readout & quick hint */}
-      <div className="flex items-center justify-between text-[10px] text-[#8e8b84]">
-        <span className="truncate">
-          {activePoint ? "Doble clic o Supr borra punto" : "Clic añade punto"}
+      {/* Numeric IN / OUT readout */}
+      <div className="flex items-center justify-between text-[9.5px] text-[#6d6d75]">
+        <span className="truncate font-mono tabular-nums">
+          {activePoint ? "Supr / doble clic elimina" : `${points.length} nodos`}
         </span>
-        <span className="font-mono tabular-nums text-[#efece6]">
+        <span className="font-mono tabular-nums text-[#a8a8b0]">
           {activePoint
             ? `IN ${Math.round(activePoint.x * 255)} · OUT ${Math.round(
                 activePoint.y * 255
               )}`
-            : `${points.length} pts`}
+            : activeMeta.label}
         </span>
       </div>
     </div>

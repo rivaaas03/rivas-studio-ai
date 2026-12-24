@@ -29,7 +29,7 @@ export function ToastStack({ toasts }: ToastStackProps) {
           <div
             key={toast.id}
             role="status"
-            className="flex items-center gap-2 rounded border border-[#3c3934] bg-[#1b1b1f]/95 px-3 py-2 text-[12px] text-[#efece6] shadow-xl backdrop-blur-sm"
+            className="flex items-center gap-2 rounded-[2px] border border-[#2c2c32] bg-[#161619]/95 px-2.5 py-1.5 text-[10.5px] text-[#efece6] shadow-xl backdrop-blur-sm"
           >
             {icon}
             <span>{toast.message}</span>

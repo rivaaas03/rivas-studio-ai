@@ -32,8 +32,8 @@ export function PresetsPanel({
   };
 
   return (
-    <section className="overflow-hidden rounded border border-[#272521] bg-[#17171b]">
-      <div className="flex items-center justify-between border-b border-[#272521] bg-[#1b1b1f] px-2.5 py-1.5">
+    <section className="border-b border-[#1f1f23]">
+      <div className="flex h-7 items-center justify-between bg-[#151518] px-2.5">
         <button
           type="button"
           id="toggle-section-presets"
@@ -41,12 +41,12 @@ export function PresetsPanel({
           className="flex flex-1 items-center gap-1.5 text-left"
         >
           {open ? (
-            <ChevronDown className="h-3.5 w-3.5 text-[#8e8b84]" />
+            <ChevronDown className="h-3 w-3 text-[#7c7c85]" />
           ) : (
-            <ChevronRight className="h-3.5 w-3.5 text-[#8e8b84]" />
+            <ChevronRight className="h-3 w-3 text-[#7c7c85]" />
           )}
-          <Bookmark className="h-3 w-3 text-[#c6a87c]" />
-          <span className="text-[11px] font-semibold tracking-[0.04em] text-[#efece6] uppercase">
+          <Bookmark className="h-3 w-3 text-[#8e8b84]" />
+          <span className="text-[10px] font-semibold tracking-[0.08em] text-[#d4d4da] uppercase">
             Presets
           </span>
         </button>
@@ -58,17 +58,17 @@ export function PresetsPanel({
             setSaving((s) => !s);
           }}
           title="Guardar ajustes actuales como preset reutilizable"
-          className="flex h-5 items-center gap-1 rounded px-1.5 text-[10px] text-[#c6a87c] hover:bg-[#26262d]"
+          className="flex h-5 items-center gap-1 rounded-[2px] px-1.5 text-[9.5px] text-[#9a9aa2] transition-colors hover:bg-[#222226] hover:text-[#c6a87c]"
         >
-          <Plus className="h-3 w-3" />
+          <Plus className="h-2.5 w-2.5" />
           <span>Guardar</span>
         </button>
       </div>
 
       {open && (
-        <div className="space-y-2 p-2.5">
+        <div className="space-y-1.5 border-t border-[#1f1f23] bg-[#111113] px-2.5 py-2">
           {saving && (
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1 pb-1">
               <input
                 autoFocus
                 type="text"
@@ -83,29 +83,29 @@ export function PresetsPanel({
                     setDraftName("");
                   }
                 }}
-                className="h-7 flex-1 rounded-[2px] border border-[#c6a87c]/60 bg-[#0a0a0b] px-2 text-[11px] text-[#efece6] outline-none placeholder:text-[#6f6f7a]"
+                className="h-6 flex-1 rounded-[2px] border border-[#c6a87c]/60 bg-[#0b0b0d] px-2 text-[10.5px] text-[#efece6] outline-none placeholder:text-[#5c5c64]"
               />
               <button
                 type="button"
                 onClick={commitSave}
                 disabled={!draftName.trim()}
-                className="h-7 rounded-[2px] bg-[#c6a87c] px-2.5 text-[10.5px] font-semibold text-[#0a0a0b] hover:bg-[#d6be99] disabled:opacity-40"
+                className="h-6 rounded-[2px] bg-[#c6a87c] px-2 text-[10px] font-semibold text-[#0b0b0d] hover:bg-[#d6be99] disabled:opacity-40"
               >
                 OK
               </button>
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-1">
+          <div className="divide-y divide-[#1b1b1f]">
             {presets.map((preset) => {
               const active = activePresetId === preset.id;
               return (
                 <div
                   key={preset.id}
-                  className={`group flex items-center justify-between gap-2 rounded-[2px] border px-2 py-1.5 transition-colors ${
+                  className={`group flex items-center justify-between gap-2 px-1.5 py-1 transition-colors ${
                     active
-                      ? "border-[#c6a87c]/70 bg-[#c6a87c]/12 text-[#efece6]"
-                      : "border-[#272521] bg-[#141416] text-[#c8c8d2] hover:border-[#3c3934] hover:bg-[#1b1b1f]"
+                      ? "bg-[#1d1c19] text-[#efece6]"
+                      : "text-[#a6a6ae] hover:bg-[#17171a] hover:text-[#efece6]"
                   }`}
                 >
                   <button
@@ -113,10 +113,10 @@ export function PresetsPanel({
                     onClick={() => onApplyPreset(preset)}
                     className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
                   >
-                    <span className="truncate text-[11px] font-medium">
+                    <span className="truncate text-[10.5px]">
                       {preset.name}
                     </span>
-                    <span className="shrink-0 font-mono text-[9px] uppercase text-[#8e8b84]">
+                    <span className="shrink-0 font-mono text-[8.5px] tracking-[0.06em] uppercase text-[#66666e]">
                       {preset.category}
                     </span>
                   </button>
@@ -126,7 +126,7 @@ export function PresetsPanel({
                       onClick={() => onDeletePreset(preset.id)}
                       title={`Eliminar preset ${preset.name}`}
                       aria-label={`Eliminar preset ${preset.name}`}
-                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[#6f6f7a] opacity-0 transition-opacity hover:bg-[#3a2020] hover:text-[#e57373] group-hover:opacity-100"
+                      className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[2px] text-[#66666e] opacity-0 transition-opacity hover:text-[#e57373] group-hover:opacity-100"
                     >
                       <Trash2 className="h-2.5 w-2.5" />
                     </button>

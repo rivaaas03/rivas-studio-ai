@@ -52,8 +52,8 @@ export function PrecisionSlider({
     : `${value.toFixed(decimals)}${suffix}`;
 
   return (
-    <div className={`group select-none ${disabled ? "opacity-45 pointer-events-none" : ""}`}>
-      <div className="mb-1 flex items-center justify-between gap-2">
+    <div className={`group select-none ${disabled ? "pointer-events-none opacity-40" : ""}`}>
+      <div className="mb-0.5 flex items-center justify-between gap-2">
         <label
           htmlFor={id}
           onDoubleClick={() => {
@@ -63,11 +63,11 @@ export function PrecisionSlider({
             }
           }}
           title="Doble clic para restablecer"
-          className="cursor-default text-[11px] font-medium tracking-[0.01em] text-[#b4b4be] transition-colors group-hover:text-[#efece6]"
+          className="cursor-default text-[10.5px] font-normal tracking-[0.01em] text-[#a0a0a8] transition-colors group-hover:text-[#efece6]"
         >
           {label}
         </label>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
           {isModified && (
             <button
               type="button"
@@ -77,14 +77,14 @@ export function PrecisionSlider({
               }}
               aria-label={`Restablecer ${label}`}
               title={`Restablecer ${label}`}
-              className="flex h-4 w-4 items-center justify-center rounded text-[#6f6f7a] opacity-0 transition-all hover:bg-[#222228] hover:text-[#efece6] group-hover:opacity-100 focus-visible:opacity-100"
+              className="flex h-3.5 w-3.5 items-center justify-center rounded-[2px] text-[#6b6b73] opacity-0 transition-opacity hover:text-[#efece6] group-hover:opacity-100 focus-visible:opacity-100"
             >
               <RotateCcw className="h-2.5 w-2.5" />
             </button>
           )}
           <span
-            className={`font-mono text-[11px] tabular-nums ${
-              isModified ? "text-[#c6a87c]" : "text-[#8e8b84]"
+            className={`font-mono text-[10px] tabular-nums leading-none ${
+              isModified ? "text-[#c6a87c]" : "text-[#7c7c85]"
             }`}
           >
             {formatted}
@@ -92,29 +92,29 @@ export function PrecisionSlider({
         </div>
       </div>
 
-      <div className="relative flex h-4 items-center">
+      <div className="relative flex h-3.5 items-center">
         {/* Track background */}
         <div
-          className="pointer-events-none absolute inset-x-0 h-[2px] rounded-full"
+          className="pointer-events-none absolute inset-x-0 h-[2px]"
           style={{
-            background: trackGradient ?? "#272521",
+            background: trackGradient ?? "#26262a",
           }}
         />
-        {/* Active range segment */}
+        {/* Active range segment anchored from zero */}
         {!trackGradient && (
           <div
-            className="pointer-events-none absolute h-[2px] rounded-full transition-colors"
+            className="pointer-events-none absolute h-[2px] transition-colors"
             style={{
               left: `${fillLeft}%`,
               width: `${fillWidth}%`,
-              backgroundColor: isModified ? "#c6a87c" : "#6f6f7a",
+              backgroundColor: isModified ? "#c6a87c" : "#52525b",
             }}
           />
         )}
         {/* Bipolar center tick */}
         {bipolar && (
           <div
-            className="pointer-events-none absolute h-2 w-[1px] bg-[#555562]"
+            className="pointer-events-none absolute h-2 w-[1px] bg-[#45454d]"
             style={{ left: `${zeroPct}%` }}
           />
         )}

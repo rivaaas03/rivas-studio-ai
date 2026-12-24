@@ -5,6 +5,8 @@ import { Loader2 } from "lucide-react";
 import {
   BrushToolState,
   ColorEditorParams,
+  ColorWheelId,
+  ColorWheelValue,
   CurveChannel,
   CurvePoint,
   DetailParams,
@@ -31,9 +33,11 @@ import {
   DEFAULT_ZONE_PARAMS,
   LAYER_TYPE_META,
   cloneColorEditor,
+  cloneColorWheels,
   cloneCurves,
   cloneLayerForSync,
   createDefaultColorEditor,
+  createDefaultColorWheels,
   createDefaultLayer,
 } from "@/engine/defaults";
 import { createDefaultCurves } from "@/engine/curveUtils";
@@ -590,6 +594,48 @@ export function StudioEditor() {
     }));
   }, [handleUpdateLayer, selectedLayer]);
 
+  // Inspector: 3-Way Color Wheels (Shadows / Midtones / Highlights)
+  const handleUpdateColorWheel = useCallback(
+    (id: ColorWheelId, next: ColorWheelValue) => {
+      updateActivePhoto((p) => {
+        if (p.layers.length === 0) {
+          const base = createDefaultColorWheels();
+          base[id] = { ...next };
+          const fresh = createDefaultLayer("color", {
+            name: "Revelado Base",
+            colorWheels: base,
+          });
+          return { ...p, layers: [fresh], selectedLayerId: fresh.id };
+        }
+        const targetId = p.selectedLayerId ?? p.layers[p.layers.length - 1].id;
+        return {
+          ...p,
+          selectedLayerId: targetId,
+          layers: p.layers.map((l) =>
+            l.id === targetId
+              ? {
+                  ...l,
+                  colorWheels: {
+                    ...cloneColorWheels(l.colorWheels),
+                    [id]: { ...next },
+                  },
+                }
+              : l
+          ),
+        };
+      });
+    },
+    [updateActivePhoto]
+  );
+
+  const handleResetColorWheels = useCallback(() => {
+    if (!selectedLayer) return;
+    handleUpdateLayer(selectedLayer.id, (l) => ({
+      ...l,
+      colorWheels: createDefaultColorWheels(),
+    }));
+  }, [handleUpdateLayer, selectedLayer]);
+
   // Inspector: Color Editor / HSL Slices + Skin Tone mode
   const handleUpdateColorEditor = useCallback(
     (updater: (prev: ColorEditorParams) => ColorEditorParams) => {
@@ -934,6 +980,7 @@ export function StudioEditor() {
       updateActivePhoto((p) => {
         const developPatch = { ...DEFAULT_DEVELOP, ...preset.develop };
         const curvesPatch = cloneCurves(preset.curves);
+        const colorWheelsPatch = cloneColorWheels(preset.colorWheels);
         const colorEditorPatch = preset.colorEditor
           ? cloneColorEditor(preset.colorEditor)
           : createDefaultColorEditor();
@@ -945,6 +992,7 @@ export function StudioEditor() {
             name: preset.name,
             develop: developPatch,
             curves: curvesPatch,
+            colorWheels: colorWheelsPatch,
             colorEditor: colorEditorPatch,
             detail: detailPatch,
             effects: effectsPatch,
@@ -961,6 +1009,7 @@ export function StudioEditor() {
                   ...l,
                   develop: developPatch,
                   curves: curvesPatch,
+                  colorWheels: colorWheelsPatch,
                   colorEditor: colorEditorPatch,
                   detail: detailPatch,
                   effects: effectsPatch,
@@ -1068,6 +1117,7 @@ export function StudioEditor() {
               if (!options.includeColor) {
                 cloned.develop = { ...DEFAULT_DEVELOP };
                 cloned.curves = createDefaultCurves();
+                cloned.colorWheels = createDefaultColorWheels();
                 cloned.colorEditor = createDefaultColorEditor();
                 cloned.detail = { ...DEFAULT_DETAIL };
                 cloned.effects = { ...DEFAULT_EFFECTS };
@@ -1101,6 +1151,7 @@ export function StudioEditor() {
                     ...updatedLayers[idx],
                     develop: { ...srcColor.develop },
                     curves: cloneCurves(srcColor.curves),
+                    colorWheels: cloneColorWheels(srcColor.colorWheels),
                     colorEditor: cloneColorEditor(srcColor.colorEditor),
                     detail: { ...DEFAULT_DETAIL, ...(srcColor.detail ?? {}) },
                     effects: { ...DEFAULT_EFFECTS, ...(srcColor.effects ?? {}) },
@@ -1111,6 +1162,7 @@ export function StudioEditor() {
                       name: srcColor.name,
                       develop: { ...srcColor.develop },
                       curves: cloneCurves(srcColor.curves),
+                      colorWheels: cloneColorWheels(srcColor.colorWheels),
                       colorEditor: cloneColorEditor(srcColor.colorEditor),
                       detail: { ...DEFAULT_DETAIL, ...(srcColor.detail ?? {}) },
                       effects: { ...DEFAULT_EFFECTS, ...(srcColor.effects ?? {}) },
@@ -1395,6 +1447,8 @@ export function StudioEditor() {
           onResetDevelop={handleResetDevelop}
           onUpdateCurveChannel={handleUpdateCurveChannel}
           onResetAllCurves={handleResetAllCurves}
+          onUpdateColorWheel={handleUpdateColorWheel}
+          onResetColorWheels={handleResetColorWheels}
           onUpdateColorEditor={handleUpdateColorEditor}
           onResetColorEditor={handleResetColorEditor}
           onUpdateDetail={handleUpdateDetail}

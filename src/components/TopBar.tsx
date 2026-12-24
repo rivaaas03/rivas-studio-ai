@@ -85,7 +85,7 @@ export function TopBar({
   };
 
   return (
-    <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-[#efece6]/[0.14] bg-[#141416] px-3 select-none">
+    <header className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-[#1f1f23] bg-[#121214] px-2.5 select-none">
       {/* Left: Brand mark + discreet Inicio link + editable project title */}
       <div className="flex min-w-0 items-center gap-2">
         <Link
@@ -93,7 +93,7 @@ export function TopBar({
           id="btn-go-home"
           title="Volver a la pantalla de inicio"
           aria-label="Volver a la pantalla de inicio"
-          className="studio-press flex h-6 w-6 shrink-0 items-center justify-center rounded-[2px] border border-[#c6a87c]/35 bg-[#0a0a0b] text-[#c6a87c] hover:border-[#c6a87c] hover:bg-[#c6a87c]/[0.12]"
+          className="studio-press flex h-6 w-6 shrink-0 items-center justify-center rounded-[2px] border border-[#c6a87c]/30 bg-[#0b0b0d] text-[#c6a87c] hover:border-[#c6a87c] hover:bg-[#c6a87c]/10"
         >
           <Aperture className="h-3.5 w-3.5" />
         </Link>
@@ -102,13 +102,13 @@ export function TopBar({
           href="/"
           id="link-top-inicio"
           title="Ir al Inicio"
-          className="studio-press hidden h-6 items-center gap-1 rounded-[2px] border border-[#efece6]/[0.12] bg-[#1b1b1f] px-2 text-[10.5px] font-medium text-[#a6a299] hover:border-[#c6a87c]/50 hover:text-[#efece6] sm:inline-flex"
+          className="studio-press hidden h-6 items-center gap-1 rounded-[2px] px-1.5 text-[10px] font-medium tracking-[0.04em] text-[#8e8e96] uppercase hover:bg-[#1c1c20] hover:text-[#efece6] sm:inline-flex"
         >
           <Home className="h-2.5 w-2.5" />
           <span>Inicio</span>
         </Link>
 
-        <div className="hidden h-4 w-[1px] bg-[#efece6]/[0.12] sm:block" />
+        <div className="hidden h-3.5 w-[1px] bg-[#26262a] sm:block" />
 
         <div className="flex min-w-0 items-center gap-1.5">
           {editing ? (
@@ -127,7 +127,7 @@ export function TopBar({
                   setEditing(false);
                 }
               }}
-              className="h-6 w-44 rounded-[2px] border border-[#c6a87c]/80 bg-[#0a0a0b] px-1.5 text-[13px] font-semibold tracking-[-0.01em] text-[#efece6] outline-none"
+              className="h-6 w-44 rounded-[2px] border border-[#c6a87c]/80 bg-[#0b0b0d] px-1.5 text-[12px] font-medium tracking-[-0.01em] text-[#efece6] outline-none"
             />
           ) : (
             <button
@@ -138,13 +138,12 @@ export function TopBar({
                 setEditing(true);
               }}
               title="Haz clic para editar el nombre del proyecto"
-              className="group flex min-w-0 items-center gap-1.5 rounded-[2px] px-1.5 py-0.5 text-left transition-colors hover:bg-[#1b1b1f]"
+              className="group flex min-w-0 items-center gap-1.5 rounded-[2px] px-1.5 py-0.5 text-left transition-colors hover:bg-[#1a1a1d]"
             >
-              <h1 className="truncate text-[13px] font-semibold tracking-[-0.01em] text-[#efece6]">
+              <h1 className="truncate text-[12px] font-medium tracking-[0.01em] text-[#efece6]">
                 {projectName}
-                <span className="text-[#c6a87c]">.</span>
               </h1>
-              <Pencil className="h-2.5 w-2.5 shrink-0 text-[#8e8b84] opacity-0 transition-opacity group-hover:opacity-100" />
+              <Pencil className="h-2.5 w-2.5 shrink-0 text-[#6c6c75] opacity-0 transition-opacity group-hover:opacity-100" />
             </button>
           )}
 
@@ -161,19 +160,12 @@ export function TopBar({
                 ? "bg-[#c6a87c]"
                 : saveStatus === "warning"
                   ? "bg-[#e06363]"
-                  : "bg-[#3fa174]"
+                  : "bg-[#3fa174]/80"
             }`}
           />
-          <span className="hidden font-mono text-[10px] tracking-[0.04em] text-[#8e8b84] uppercase lg:inline">
-            {saveStatus === "saving"
-              ? "Guardando"
-              : saveStatus === "warning"
-                ? "Cuota"
-                : "Sidecar"}
-          </span>
         </div>
 
-        <div className="mx-1 hidden h-4 w-[1px] bg-[#efece6]/[0.14] md:block" />
+        <div className="mx-0.5 hidden h-3.5 w-[1px] bg-[#26262a] md:block" />
 
         <input
           ref={photoInputRef}
@@ -192,9 +184,9 @@ export function TopBar({
           type="button"
           id="btn-import-photos"
           onClick={() => photoInputRef.current?.click()}
-          className="studio-press flex h-7 items-center gap-1.5 rounded-[2px] border border-[#efece6]/[0.14] bg-[#1b1b1f] px-2.5 text-[11px] font-medium text-[#efece6] hover:border-[#c6a87c]/55 hover:bg-[#222228]"
+          className="studio-press flex h-6 items-center gap-1.5 rounded-[2px] border border-[#26262a] bg-[#18181b] px-2 text-[10.5px] font-medium text-[#d4d4da] hover:border-[#3c3c44] hover:text-[#efece6]"
         >
-          <ImagePlus className="h-3.5 w-3.5 text-[#c6a87c]" />
+          <ImagePlus className="h-3 w-3 text-[#c6a87c]" />
           <span className="hidden sm:inline">Importar</span>
         </button>
       </div>
@@ -203,7 +195,7 @@ export function TopBar({
       <div
         role="group"
         aria-label="Modo de visualización"
-        className="flex items-center rounded border border-[#272521] bg-[#0a0a0b] p-0.5"
+        className="flex items-center rounded-[2px] border border-[#232327] bg-[#0b0b0d] p-[2px]"
       >
         {(
           [
@@ -233,13 +225,13 @@ export function TopBar({
               type="button"
               onClick={() => onViewModeChange(item.id)}
               title={item.label}
-              className={`flex h-6 items-center gap-1.5 rounded-[3px] px-2 text-[11px] font-medium transition-colors ${
+              className={`flex h-5 items-center gap-1 rounded-[1px] px-2 text-[10px] font-medium transition-colors ${
                 active
-                  ? "bg-[#1b1b1f] text-[#efece6] shadow-sm ring-1 ring-[#3c3934]"
-                  : "text-[#8e8b84] hover:text-[#efece6]"
+                  ? "bg-[#1f1f24] text-[#efece6]"
+                  : "text-[#787882] hover:text-[#d4d4da]"
               }`}
             >
-              <Icon className="h-3 w-3" />
+              <Icon className="h-2.5 w-2.5" />
               <span className="hidden md:inline">{item.label}</span>
             </button>
           );
@@ -247,17 +239,17 @@ export function TopBar({
       </div>
 
       {/* Right: Sync batch, JSON sidecar menu, Export */}
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1">
         <button
           type="button"
           id="btn-sync-session"
           disabled={photoCount < 2 || !hasActivePhoto}
           onClick={onOpenSync}
           title="Copiar ajustes de la foto activa al resto de la sesión"
-          className="flex h-7 items-center gap-1.5 rounded border border-[#272521] bg-[#1b1b1f] px-2.5 text-[11px] font-medium text-[#d4d4dc] transition-colors hover:border-[#3c3934] hover:bg-[#222228] hover:text-[#efece6] disabled:opacity-40"
+          className="flex h-6 items-center gap-1.5 rounded-[2px] border border-[#26262a] bg-[#18181b] px-2 text-[10.5px] font-medium text-[#c4c4cc] transition-colors hover:border-[#3c3c44] hover:text-[#efece6] disabled:opacity-35"
         >
-          <RefreshCw className="h-3 w-3 text-[#c6a87c]" />
-          <span className="hidden lg:inline">Sincronizar sesión</span>
+          <RefreshCw className="h-2.5 w-2.5 text-[#c6a87c]" />
+          <span className="hidden lg:inline">Sincronizar</span>
           <span className="lg:hidden">Sync</span>
         </button>
 
@@ -281,23 +273,23 @@ export function TopBar({
             id="btn-json-menu"
             onClick={() => setJsonMenuOpen((o) => !o)}
             title="Importar o exportar proyecto JSON (sidecar)"
-            className="flex h-7 items-center gap-1 rounded border border-[#272521] bg-[#1b1b1f] px-2 text-[11px] font-medium text-[#b4b4be] transition-colors hover:border-[#3c3934] hover:bg-[#222228] hover:text-[#efece6]"
+            className="flex h-6 items-center gap-1 rounded-[2px] border border-[#26262a] bg-[#18181b] px-2 text-[10.5px] font-medium text-[#a8a8b0] transition-colors hover:border-[#3c3c44] hover:text-[#efece6]"
           >
-            <FileJson className="h-3.5 w-3.5" />
+            <FileJson className="h-3 w-3" />
             <span className="hidden xl:inline">JSON</span>
           </button>
 
           {jsonMenuOpen && (
-            <div className="absolute right-0 top-8 z-40 w-52 rounded border border-[#272521] bg-[#141416] p-1 shadow-2xl">
+            <div className="absolute right-0 top-7 z-40 w-52 rounded-[2px] border border-[#26262a] bg-[#141417] py-1 shadow-2xl">
               <button
                 type="button"
                 onClick={() => {
                   setJsonMenuOpen(false);
                   onExportJson();
                 }}
-                className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-[11px] text-[#d4d4dc] hover:bg-[#1b1b1f] hover:text-[#efece6]"
+                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[10.5px] text-[#c8c8d0] hover:bg-[#1e1e23] hover:text-[#efece6]"
               >
-                <Download className="h-3.5 w-3.5 text-[#8e8b84]" />
+                <Download className="h-3 w-3 text-[#7c7c85]" />
                 Exportar proyecto (.json)
               </button>
               <button
@@ -306,21 +298,21 @@ export function TopBar({
                   setJsonMenuOpen(false);
                   jsonInputRef.current?.click();
                 }}
-                className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-[11px] text-[#d4d4dc] hover:bg-[#1b1b1f] hover:text-[#efece6]"
+                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[10.5px] text-[#c8c8d0] hover:bg-[#1e1e23] hover:text-[#efece6]"
               >
-                <Upload className="h-3.5 w-3.5 text-[#8e8b84]" />
+                <Upload className="h-3 w-3 text-[#7c7c85]" />
                 Importar proyecto (.json)
               </button>
-              <div className="my-1 h-[1px] bg-[#272521]" />
+              <div className="my-1 h-[1px] bg-[#222227]" />
               <button
                 type="button"
                 onClick={() => {
                   setJsonMenuOpen(false);
                   onResetSamples();
                 }}
-                className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-[11px] text-[#b4b4be] hover:bg-[#1b1b1f] hover:text-[#c6a87c]"
+                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[10.5px] text-[#a0a0a8] hover:bg-[#1e1e23] hover:text-[#c6a87c]"
               >
-                <RotateCcw className="h-3.5 w-3.5" />
+                <RotateCcw className="h-3 w-3" />
                 Restaurar sesión de prueba
               </button>
             </div>
@@ -332,9 +324,9 @@ export function TopBar({
           id="btn-export-photo"
           disabled={!hasActivePhoto}
           onClick={onOpenExport}
-          className="flex h-7 items-center gap-1.5 rounded bg-[#c6a87c] px-3 text-[11px] font-semibold text-[#0a0a0b] transition-colors hover:bg-[#d6be99] disabled:opacity-40"
+          className="flex h-6 items-center gap-1.5 rounded-[2px] bg-[#c6a87c] px-2.5 text-[10.5px] font-semibold text-[#0b0b0d] transition-colors hover:bg-[#d6be99] disabled:opacity-35"
         >
-          <Download className="h-3.5 w-3.5" />
+          <Download className="h-3 w-3" />
           <span>Exportar</span>
         </button>
       </div>

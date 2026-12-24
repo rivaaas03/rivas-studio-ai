@@ -301,27 +301,26 @@ export function CanvasViewport({
         }}
       >
         <div
-          className={`flex max-w-md flex-col items-center rounded-md border border-dashed px-8 py-10 text-center transition-colors ${
+          className={`flex max-w-md flex-col items-center rounded-[2px] border border-dashed px-8 py-9 text-center transition-colors ${
             isDragOverFile
-              ? "border-[#c6a87c] bg-[#1b1916]"
-              : "border-[#272521] bg-[#141416]/85"
+              ? "border-[#c6a87c] bg-[#161513]"
+              : "border-[#26262a] bg-[#121214]"
           }`}
         >
-          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-md border border-[#272521] bg-[#1b1b1f] text-[#c6a87c]">
-            <ImagePlus className="h-5 w-5" />
+          <div className="mb-3.5 flex h-10 w-10 items-center justify-center rounded-[2px] border border-[#26262a] bg-[#18181b] text-[#c6a87c]">
+            <ImagePlus className="h-4 w-4" />
           </div>
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[#efece6]">
+          <h2 className="text-[13px] font-medium tracking-[0.01em] text-[#efece6]">
             Arrastra tus fotografías para empezar
           </h2>
-          <p className="mt-1.5 text-[12px] leading-relaxed text-[#8e8b84]">
-            Soporta archivos JPG, PNG y WEBP. Todo el flujo es no destructivo y se
-            guarda automáticamente en tu sesión local.
+          <p className="mt-1 text-[11px] leading-relaxed text-[#7c7c85]">
+            JPG, PNG y WEBP. Flujo no destructivo guardado localmente.
           </p>
-          <div className="mt-5 flex items-center gap-2">
+          <div className="mt-4 flex items-center gap-2">
             <button
               type="button"
               onClick={onImportClick}
-              className="flex items-center gap-1.5 rounded bg-[#c6a87c] px-4 py-2 text-[12px] font-semibold text-[#0a0a0b] transition-colors hover:bg-[#d6be99]"
+              className="flex items-center gap-1.5 rounded-[2px] bg-[#c6a87c] px-3.5 py-1.5 text-[11px] font-semibold text-[#0b0b0d] transition-colors hover:bg-[#d6be99]"
             >
               <ImagePlus className="h-3.5 w-3.5" />
               Importar fotos
@@ -329,9 +328,9 @@ export function CanvasViewport({
             <button
               type="button"
               onClick={onLoadSamples}
-              className="flex items-center gap-1.5 rounded border border-[#272521] bg-[#1b1b1f] px-3.5 py-2 text-[12px] font-medium text-[#d4d4dc] transition-colors hover:border-[#3c3934] hover:text-[#efece6]"
+              className="flex items-center gap-1.5 rounded-[2px] border border-[#26262a] bg-[#18181b] px-3 py-1.5 text-[11px] font-medium text-[#c8c8d0] transition-colors hover:border-[#3c3c44] hover:text-[#efece6]"
             >
-              <Sparkles className="h-3.5 w-3.5 text-[#c6a87c]" />
+              <Sparkles className="h-3 w-3 text-[#c6a87c]" />
               Cargar muestra
             </button>
           </div>
@@ -341,7 +340,7 @@ export function CanvasViewport({
   }
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col bg-[#0a0a0b] select-none">
+    <div className="relative flex min-h-0 flex-1 flex-col bg-[#0b0b0d] select-none">
       {/* Main Interactive Stage */}
       <div
         ref={stageRef}
@@ -399,22 +398,22 @@ export function CanvasViewport({
           }}
         >
           {viewMode === "side-by-side" ? (
-            <div className="grid h-full w-full max-w-[1200px] grid-cols-2 items-center gap-3">
-              <div className="relative flex h-full items-center justify-center overflow-hidden rounded border border-[#272521] bg-[#0b0b0d]">
+            <div className="grid h-full w-full max-w-[1200px] grid-cols-2 items-center gap-2.5">
+              <div className="relative flex h-full items-center justify-center overflow-hidden rounded-[2px] border border-[#1f1f23] bg-[#0b0b0d]">
                 <canvas
                   ref={sideBeforeRef}
                   className="max-h-full max-w-full object-contain"
                 />
-                <span className="absolute left-2.5 top-2.5 rounded bg-black/75 px-2 py-0.5 text-[10px] font-medium tracking-[0.04em] text-[#d4d4dc] uppercase">
+                <span className="pointer-events-none absolute left-2 top-2 text-[9px] font-medium tracking-[0.12em] text-[#d4d4da]/75 uppercase drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
                   Antes
                 </span>
               </div>
-              <div className="relative flex h-full items-center justify-center overflow-hidden rounded border border-[#272521] bg-[#0b0b0d]">
+              <div className="relative flex h-full items-center justify-center overflow-hidden rounded-[2px] border border-[#1f1f23] bg-[#0b0b0d]">
                 <canvas
                   ref={sideAfterRef}
                   className="max-h-full max-w-full object-contain"
                 />
-                <span className="absolute left-2.5 top-2.5 rounded bg-black/75 px-2 py-0.5 text-[10px] font-medium tracking-[0.04em] text-[#c6a87c] uppercase">
+                <span className="pointer-events-none absolute left-2 top-2 text-[9px] font-medium tracking-[0.12em] text-[#c6a87c]/85 uppercase drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
                   Después
                 </span>
               </div>
@@ -446,7 +445,7 @@ export function CanvasViewport({
                 }
               }}
               onMouseLeave={() => setBrushCursor((c) => ({ ...c, visible: false }))}
-              className="relative flex max-h-full max-w-full items-center justify-center overflow-hidden rounded-[2px] border border-[#272521] bg-[#0a0a0c] shadow-[0_24px_60px_rgba(0,0,0,0.65)]"
+              className="relative flex max-h-full max-w-full items-center justify-center overflow-hidden rounded-[1px] border border-[#232327] bg-[#0b0b0d] shadow-[0_20px_50px_rgba(0,0,0,0.65)]"
               style={{
                 aspectRatio: `${photo.width || renderedSize.w} / ${photo.height || renderedSize.h}`,
                 height: "100%",
@@ -479,7 +478,7 @@ export function CanvasViewport({
               {viewMode === "split" && !holdOriginal && (
                 <>
                   <div
-                    className="pointer-events-none absolute inset-y-0 z-10 w-[1px] bg-[#efece6]/90 shadow-[0_0_8px_rgba(0,0,0,0.8)]"
+                    className="pointer-events-none absolute inset-y-0 z-10 w-[1px] bg-[#efece6]/70"
                     style={{ left: `${splitPosition}%` }}
                   />
                   <button
@@ -489,27 +488,27 @@ export function CanvasViewport({
                       e.stopPropagation();
                       setIsDraggingSplit(true);
                     }}
-                    className="absolute top-1/2 z-20 flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize items-center justify-center rounded-full border border-[#efece6]/80 bg-[#141416]/90 text-[#efece6] shadow-xl backdrop-blur-sm transition-colors hover:border-[#c6a87c] hover:text-[#c6a87c]"
+                    className="absolute top-1/2 z-20 flex h-7 w-4 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize items-center justify-center rounded-[2px] border border-[#efece6]/55 bg-[#0e0e10]/85 text-[#efece6] backdrop-blur-sm transition-colors hover:border-[#c6a87c] hover:text-[#c6a87c]"
                     style={{ left: `${splitPosition}%` }}
                   >
-                    <span className="flex items-center gap-[3px]">
-                      <span className="h-3 w-[1.5px] rounded-full bg-current" />
-                      <span className="h-3 w-[1.5px] rounded-full bg-current" />
+                    <span className="flex items-center gap-[2px]">
+                      <span className="h-2.5 w-[1px] bg-current" />
+                      <span className="h-2.5 w-[1px] bg-current" />
                     </span>
                   </button>
 
-                  <span className="pointer-events-none absolute left-2.5 top-2.5 z-10 rounded bg-black/70 px-2 py-0.5 text-[10px] font-medium tracking-[0.04em] text-[#d4d4dc] uppercase">
+                  <span className="pointer-events-none absolute left-2 top-2 z-10 text-[9px] font-medium tracking-[0.12em] text-[#efece6]/65 uppercase drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
                     Antes
                   </span>
-                  <span className="pointer-events-none absolute right-2.5 top-2.5 z-10 rounded bg-black/70 px-2 py-0.5 text-[10px] font-medium tracking-[0.04em] text-[#c6a87c] uppercase">
+                  <span className="pointer-events-none absolute right-2 top-2 z-10 text-[9px] font-medium tracking-[0.12em] text-[#c6a87c]/80 uppercase drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
                     Después
                   </span>
                 </>
               )}
 
               {holdOriginal && (
-                <span className="pointer-events-none absolute left-2.5 top-2.5 z-20 rounded bg-black/80 px-2 py-0.5 text-[10px] font-medium tracking-[0.04em] text-[#efece6] uppercase">
-                  Original (Antes)
+                <span className="pointer-events-none absolute left-2 top-2 z-20 text-[9px] font-medium tracking-[0.12em] text-[#efece6]/90 uppercase drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
+                  Original
                 </span>
               )}
 
@@ -531,27 +530,31 @@ export function CanvasViewport({
           )}
         </div>
 
-        {/* Rendering subtle indicator */}
+        {/* Discreet corner render spinner */}
         {rendering && (
-          <div className="pointer-events-none absolute right-4 top-4 z-20 flex items-center gap-1.5 rounded border border-[#272521] bg-[#141416]/90 px-2 py-1 text-[10px] text-[#b4b4be]">
-            <Loader2 className="h-3 w-3 animate-spin text-[#c6a87c]" />
-            <span>Procesando…</span>
+          <div
+            aria-label="Procesando imagen"
+            className="pointer-events-none absolute right-3 top-3 z-20 flex h-5 w-5 items-center justify-center"
+          >
+            <Loader2 className="h-3 w-3 animate-spin text-[#c6a87c]/80" />
           </div>
         )}
       </div>
 
-      {/* Bottom Canvas Status & Zoom Bar */}
-      <div className="flex h-8 shrink-0 items-center justify-between border-t border-[#272521] bg-[#111114] px-3 text-[10.5px] text-[#8e8b84]">
-        <div className="flex items-center gap-2.5">
-          <span className="truncate max-w-[150px] font-medium text-[#d4d4dc]">
+      {/* Slim Desktop Pro Canvas Status & Zoom Bar */}
+      <div className="flex h-7 shrink-0 items-center justify-between border-t border-[#1f1f23] bg-[#101012] px-2.5 text-[10px] text-[#7c7c85]">
+        <div className="flex items-center gap-2">
+          <span className="max-w-[140px] truncate font-medium text-[#c4c4cc]">
             {photo.name}
           </span>
-          <span className="hidden font-mono tabular-nums text-[#6f6f7a] sm:inline">
-            {photo.width}×{photo.height} px
+          <span className="hidden font-mono tabular-nums text-[#5c5c64] sm:inline">
+            {photo.width}×{photo.height}
           </span>
-          <span className="hidden items-center gap-1 font-mono tabular-nums text-[#6f6f7a] md:inline-flex">
-            {layersApplied} {layersApplied === 1 ? "capa activa" : "capas activas"}
+          <span className="hidden font-mono tabular-nums text-[#5c5c64] md:inline">
+            {layersApplied}L
           </span>
+
+          <div className="h-3 w-[1px] bg-[#232327]" />
 
           {/* Quick studio comparison buttons */}
           {viewMode !== "side-by-side" && (
@@ -564,10 +567,10 @@ export function CanvasViewport({
               onTouchStart={() => setHoldOriginal(true)}
               onTouchEnd={() => setHoldOriginal(false)}
               title="Mantén pulsado para ver el original sin editar"
-              className={`rounded border px-1.5 py-[1px] text-[10px] font-medium transition-colors ${
+              className={`rounded-[2px] px-1.5 py-[1px] text-[9.5px] font-medium tracking-[0.04em] uppercase transition-colors ${
                 holdOriginal
-                  ? "border-[#c6a87c] bg-[#c6a87c]/20 text-[#efece6]"
-                  : "border-[#272521] bg-[#1b1b1f] text-[#a6a299] hover:text-[#efece6]"
+                  ? "bg-[#c6a87c]/20 text-[#efece6]"
+                  : "text-[#8e8e96] hover:bg-[#1c1c20] hover:text-[#efece6]"
               }`}
             >
               Antes
@@ -579,10 +582,10 @@ export function CanvasViewport({
             id="btn-canvas-mask-toggle"
             onClick={onToggleActiveMaskOverlay}
             title="Mostrar/ocultar máscara de la capa activa (tecla M)"
-            className={`inline-flex items-center gap-1 rounded border px-1.5 py-[1px] text-[10px] font-medium transition-colors ${
+            className={`inline-flex items-center gap-1 rounded-[2px] px-1.5 py-[1px] text-[9.5px] font-medium tracking-[0.04em] uppercase transition-colors ${
               hasMaskOverlay
-                ? "border-[#e03e3e]/70 bg-[#e03e3e]/20 text-[#f7c5c5]"
-                : "border-[#272521] bg-[#1b1b1f] text-[#a6a299] hover:text-[#efece6]"
+                ? "bg-[#e03e3e]/20 text-[#f3b6b6]"
+                : "text-[#8e8e96] hover:bg-[#1c1c20] hover:text-[#efece6]"
             }`}
           >
             <Eye className="h-2.5 w-2.5" />
@@ -590,33 +593,31 @@ export function CanvasViewport({
           </button>
 
           {brush.active && (
-            <span className="inline-flex items-center gap-1 rounded border border-[#c6a87c]/40 bg-[#c6a87c]/10 px-1.5 py-[1px] text-[10px] font-medium text-[#d6be99]">
+            <span className="inline-flex items-center gap-1 text-[9.5px] text-[#c6a87c]">
               <Brush className="h-2.5 w-2.5" />
               {brush.mode === "paint" ? "Pincel +" : "Borrador −"}
             </span>
           )}
           {spaceHeld && (
             <span className="inline-flex items-center gap-1 text-[#c6a87c]">
-              <Hand className="h-3 w-3" /> Mover
+              <Hand className="h-2.5 w-2.5" /> Mover
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-1">
-          <span className="mr-2 hidden font-mono text-[9.5px] text-[#5c5c68] xl:inline">
-            IA: {providerLabel}
-          </span>
+        <div className="flex items-center gap-0.5">
+          <span className="sr-only">{providerLabel}</span>
 
           <button
             type="button"
             onClick={() => setZoom((z) => clamp(Number((z - 0.25).toFixed(2)), 0.5, 4))}
             aria-label="Alejar"
             title="Alejar"
-            className="flex h-5 w-5 items-center justify-center rounded text-[#a6a299] hover:bg-[#1b1b1f] hover:text-[#efece6]"
+            className="flex h-5 w-5 items-center justify-center rounded-[2px] text-[#8e8e96] hover:bg-[#1c1c20] hover:text-[#efece6]"
           >
-            <ZoomOut className="h-3 w-3" />
+            <ZoomOut className="h-2.5 w-2.5" />
           </button>
-          <span className="w-11 text-center font-mono text-[10.5px] tabular-nums text-[#efece6]">
+          <span className="w-10 text-center font-mono text-[10px] tabular-nums text-[#d4d4da]">
             {Math.round(zoom * 100)}%
           </span>
           <button
@@ -624,21 +625,21 @@ export function CanvasViewport({
             onClick={() => setZoom((z) => clamp(Number((z + 0.25).toFixed(2)), 0.5, 4))}
             aria-label="Acercar"
             title="Acercar"
-            className="flex h-5 w-5 items-center justify-center rounded text-[#a6a299] hover:bg-[#1b1b1f] hover:text-[#efece6]"
+            className="flex h-5 w-5 items-center justify-center rounded-[2px] text-[#8e8e96] hover:bg-[#1c1c20] hover:text-[#efece6]"
           >
-            <ZoomIn className="h-3 w-3" />
+            <ZoomIn className="h-2.5 w-2.5" />
           </button>
 
-          <div className="mx-1 h-3 w-[1px] bg-[#272521]" />
+          <div className="mx-1 h-3 w-[1px] bg-[#232327]" />
 
           <button
             type="button"
             onClick={resetView}
             title="Ajustar al lienzo"
-            className={`flex h-5 items-center gap-1 rounded px-1.5 text-[10px] font-medium transition-colors ${
+            className={`flex h-5 items-center gap-1 rounded-[2px] px-1.5 text-[9.5px] font-medium transition-colors ${
               zoom === 1 && pan.x === 0 && pan.y === 0
                 ? "text-[#c6a87c]"
-                : "text-[#a6a299] hover:bg-[#1b1b1f] hover:text-[#efece6]"
+                : "text-[#8e8e96] hover:bg-[#1c1c20] hover:text-[#efece6]"
             }`}
           >
             <Maximize2 className="h-2.5 w-2.5" />
@@ -650,7 +651,7 @@ export function CanvasViewport({
               setZoom(2);
               setPan({ x: 0, y: 0 });
             }}
-            className="rounded px-1.5 py-0.5 font-mono text-[10px] text-[#a6a299] hover:bg-[#1b1b1f] hover:text-[#efece6]"
+            className="rounded-[2px] px-1.5 py-0.5 font-mono text-[9.5px] text-[#8e8e96] hover:bg-[#1c1c20] hover:text-[#efece6]"
           >
             200%
           </button>
@@ -660,7 +661,7 @@ export function CanvasViewport({
               onClick={resetView}
               aria-label="Restablecer vista"
               title="Restablecer vista"
-              className="flex h-5 w-5 items-center justify-center rounded text-[#a6a299] hover:bg-[#1b1b1f] hover:text-[#efece6]"
+              className="flex h-5 w-5 items-center justify-center rounded-[2px] text-[#8e8e96] hover:bg-[#1c1c20] hover:text-[#efece6]"
             >
               <RotateCcw className="h-2.5 w-2.5" />
             </button>

@@ -5,6 +5,7 @@ import {
   Activity,
   ChevronDown,
   ChevronRight,
+  Disc,
   Eye,
   EyeOff,
   Film,
@@ -26,6 +27,9 @@ import {
   ColorEditorParams,
   ColorRangeId,
   ColorSliceAdjustment,
+  ColorWheelId,
+  ColorWheelValue,
+  ColorWheelsParams,
   CurveChannel,
   CurvePoint,
   CurvesParams,
@@ -46,7 +50,9 @@ import {
   DEFAULT_ZONE_PARAMS,
   LAYER_TYPE_META,
   createDefaultColorEditor,
+  createDefaultColorWheels,
   hasColorEditorAdjustments,
+  hasColorWheelsAdjustments,
   hasCurvesAdjustments,
   hasDetailAdjustments,
   hasDevelopAdjustments,
@@ -56,6 +62,7 @@ import { createDefaultCurves } from "@/engine/curveUtils";
 import { Histogram } from "./Histogram";
 import { PrecisionSlider } from "./PrecisionSlider";
 import { CurveEditor } from "./CurveEditor";
+import { ColorWheels } from "./ColorWheels";
 import { PresetsPanel } from "./PresetsPanel";
 
 interface InspectorPanelProps {
@@ -77,6 +84,8 @@ interface InspectorPanelProps {
   onResetDevelop: () => void;
   onUpdateCurveChannel: (channel: CurveChannel, points: CurvePoint[]) => void;
   onResetAllCurves: () => void;
+  onUpdateColorWheel: (id: ColorWheelId, next: ColorWheelValue) => void;
+  onResetColorWheels: () => void;
   onUpdateColorEditor: (updater: (prev: ColorEditorParams) => ColorEditorParams) => void;
   onResetColorEditor: () => void;
   onUpdateDetail: (patch: Partial<DetailParams>) => void;
@@ -122,6 +131,8 @@ export function InspectorPanel({
   onResetDevelop,
   onUpdateCurveChannel,
   onResetAllCurves,
+  onUpdateColorWheel,
+  onResetColorWheels,
   onUpdateColorEditor,
   onResetColorEditor,
   onUpdateDetail,
@@ -137,6 +148,7 @@ export function InspectorPanel({
 }: InspectorPanelProps) {
   const [developOpen, setDevelopOpen] = useState(true);
   const [curvesOpen, setCurvesOpen] = useState(false);
+  const [colorWheelsOpen, setColorWheelsOpen] = useState(true);
   const [colorEditorOpen, setColorEditorOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(true);
@@ -145,17 +157,17 @@ export function InspectorPanel({
 
   if (collapsed) {
     return (
-      <div className="flex h-full w-10 shrink-0 flex-col items-center border-l border-[#272521] bg-[#141416] py-2.5 select-none">
+      <div className="flex h-full w-9 shrink-0 flex-col items-center border-l border-[#1f1f23] bg-[#121214] py-2 select-none">
         <button
           type="button"
           onClick={onToggleCollapse}
           aria-label="Expandir inspector"
           title="Expandir inspector"
-          className="flex h-7 w-7 items-center justify-center rounded border border-[#272521] bg-[#1b1b1f] text-[#b4b4be] hover:border-[#3c3934] hover:text-[#efece6]"
+          className="flex h-6 w-6 items-center justify-center rounded-[2px] border border-[#26262a] bg-[#18181b] text-[#a0a0a8] hover:border-[#3c3c44] hover:text-[#efece6]"
         >
-          <PanelRightOpen className="h-3.5 w-3.5" />
+          <PanelRightOpen className="h-3 w-3" />
         </button>
-        <span className="mt-8 [writing-mode:vertical-rl] rotate-180 text-[10px] font-semibold tracking-[0.14em] text-[#6f6f7a] uppercase">
+        <span className="mt-8 [writing-mode:vertical-rl] rotate-180 text-[9.5px] font-semibold tracking-[0.14em] text-[#66666e] uppercase">
           Inspector
         </span>
       </div>
@@ -172,6 +184,8 @@ export function InspectorPanel({
 
   const develop = selectedLayer?.develop ?? DEFAULT_DEVELOP;
   const curves: CurvesParams = selectedLayer?.curves ?? createDefaultCurves();
+  const colorWheels: ColorWheelsParams =
+    selectedLayer?.colorWheels ?? createDefaultColorWheels();
   const colorEditor: ColorEditorParams =
     selectedLayer?.colorEditor ?? createDefaultColorEditor();
   const detail: DetailParams = selectedLayer?.detail ?? DEFAULT_DETAIL;
@@ -204,42 +218,43 @@ export function InspectorPanel({
 
   const developDirty = hasDevelopAdjustments(develop);
   const curvesDirty = hasCurvesAdjustments(curves);
+  const colorWheelsDirty = hasColorWheelsAdjustments(colorWheels);
   const colorEditorDirty = hasColorEditorAdjustments(colorEditor);
   const detailDirty = hasDetailAdjustments(detail) || hasEffectsAdjustments(effects);
 
   return (
-    <aside className="flex h-full w-[296px] shrink-0 flex-col border-l border-[#272521] bg-[#141416] select-none lg:w-[312px]">
+    <aside className="flex h-full w-[294px] shrink-0 flex-col border-l border-[#1f1f23] bg-[#121214] select-none lg:w-[308px]">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-[#272521] px-3 py-2.5">
+      <div className="flex h-8 items-center justify-between border-b border-[#1f1f23] px-2.5">
         <div className="flex items-center gap-1.5">
-          <SlidersHorizontal className="h-3.5 w-3.5 text-[#c6a87c]" />
-          <h2 className="text-[11px] font-semibold tracking-[0.06em] text-[#efece6] uppercase">
+          <SlidersHorizontal className="h-3 w-3 text-[#c6a87c]" />
+          <h2 className="text-[10px] font-semibold tracking-[0.08em] text-[#efece6] uppercase">
             Inspector
           </h2>
         </div>
-        <button
-          type="button"
-          onClick={onToggleCollapse}
-          aria-label="Colapsar inspector"
-          title="Colapsar inspector"
-          className="flex h-6 w-6 items-center justify-center rounded text-[#8e8b84] hover:bg-[#222228] hover:text-[#efece6]"
-        >
-          <PanelRightClose className="h-3.5 w-3.5" />
-        </button>
+        <div className="flex items-center gap-1.5">
+          <span
+            title="Capa destino activa"
+            className="max-w-[140px] truncate font-mono text-[9px] text-[#7c7c85]"
+          >
+            {selectedLayer ? selectedLayer.name : "Sin capa"}
+          </span>
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            aria-label="Colapsar inspector"
+            title="Colapsar inspector"
+            className="flex h-5 w-5 items-center justify-center rounded-[2px] text-[#7c7c85] hover:bg-[#222227] hover:text-[#efece6]"
+          >
+            <PanelRightClose className="h-3 w-3" />
+          </button>
+        </div>
       </div>
 
-      {/* Scrollable Inspector Content */}
-      <div className="c1-scroll flex-1 space-y-2.5 overflow-y-auto p-2.5">
+      {/* Scrollable flat hairline inspector stack */}
+      <div className="c1-scroll flex-1 overflow-y-auto">
         {/* Live Histogram */}
         <Histogram data={histogram} />
-
-        {/* Active Layer Target Pill */}
-        <div className="flex items-center justify-between rounded border border-[#272521] bg-[#1b1b1f] px-2.5 py-1 text-[11px]">
-          <span className="text-[#7c7c88]">Editando capa</span>
-          <span className="truncate max-w-[165px] font-medium text-[#efece6]">
-            {selectedLayer ? selectedLayer.name : "Auto-crear al ajustar"}
-          </span>
-        </div>
 
         {/* Reusable Studio Presets */}
         <PresetsPanel
@@ -251,37 +266,37 @@ export function InspectorPanel({
         />
 
         {/* BLOCK 1: Revelado y Color */}
-        <section className="overflow-hidden rounded border border-[#272521] bg-[#17171b]">
-          <div className="flex items-center justify-between border-b border-[#272521] bg-[#1b1b1f] px-2.5 py-1.5">
+        <section className="border-b border-[#1f1f23]">
+          <div className="flex h-7 items-center justify-between bg-[#151518] px-2.5">
             <button
               type="button"
               onClick={() => setDevelopOpen((o) => !o)}
               className="flex flex-1 items-center gap-1.5 text-left"
             >
               {developOpen ? (
-                <ChevronDown className="h-3.5 w-3.5 text-[#8e8b84]" />
+                <ChevronDown className="h-3 w-3 text-[#7c7c85]" />
               ) : (
-                <ChevronRight className="h-3.5 w-3.5 text-[#8e8b84]" />
+                <ChevronRight className="h-3 w-3 text-[#7c7c85]" />
               )}
-              <span className="text-[11px] font-semibold tracking-[0.04em] text-[#efece6] uppercase">
-                Revelado y Color
+              <span className="text-[10px] font-semibold tracking-[0.08em] text-[#d4d4da] uppercase">
+                Revelado
               </span>
               {developDirty && (
-                <span className="h-1.5 w-1.5 rounded-full bg-[#c6a87c]" />
+                <span className="h-1 w-1 rounded-full bg-[#c6a87c]" />
               )}
             </button>
             <button
               type="button"
               onClick={onResetDevelop}
-              title="Restablecer Revelado y Color en la capa activa"
-              className="flex h-5 w-5 items-center justify-center rounded text-[#6f6f7a] hover:bg-[#26262d] hover:text-[#efece6]"
+              title="Restablecer Revelado en la capa activa"
+              className="flex h-5 w-5 items-center justify-center rounded-[2px] text-[#66666e] hover:bg-[#222227] hover:text-[#efece6]"
             >
-              <RotateCcw className="h-3 w-3" />
+              <RotateCcw className="h-2.5 w-2.5" />
             </button>
           </div>
 
           {developOpen && (
-            <div className="space-y-2 p-2.5">
+            <div className="space-y-1.5 border-t border-[#1f1f23] bg-[#111113] px-2.5 py-2">
               <PrecisionSlider
                 id="dev-exposure"
                 label="Exposición"
@@ -333,7 +348,7 @@ export function InspectorPanel({
                 max={100}
                 bipolar
                 signed
-                trackGradient="linear-gradient(90deg, #4b7bb8 0%, #3c3934 50%, #c88d4b 100%)"
+                trackGradient="linear-gradient(90deg, #4b7bb8 0%, #3a3a42 50%, #c88d4b 100%)"
                 onChange={(v) => onUpdateDevelop({ temperature: v })}
               />
               <PrecisionSlider
@@ -350,9 +365,52 @@ export function InspectorPanel({
           )}
         </section>
 
-        {/* BLOCK 2: Curvas (RGB y Luma) */}
-        <section className="overflow-hidden rounded border border-[#272521] bg-[#17171b]">
-          <div className="flex items-center justify-between border-b border-[#272521] bg-[#1b1b1f] px-2.5 py-1.5">
+        {/* BLOCK 2: Ruedas Cromáticas (3-Way Color Balance) */}
+        <section className="border-b border-[#1f1f23]">
+          <div className="flex h-7 items-center justify-between bg-[#151518] px-2.5">
+            <button
+              type="button"
+              id="toggle-section-color-wheels"
+              onClick={() => setColorWheelsOpen((o) => !o)}
+              className="flex flex-1 items-center gap-1.5 text-left"
+            >
+              {colorWheelsOpen ? (
+                <ChevronDown className="h-3 w-3 text-[#7c7c85]" />
+              ) : (
+                <ChevronRight className="h-3 w-3 text-[#7c7c85]" />
+              )}
+              <Disc className="h-3 w-3 text-[#8e8b84]" />
+              <span className="text-[10px] font-semibold tracking-[0.08em] text-[#d4d4da] uppercase">
+                Ruedas de Color
+              </span>
+              {colorWheelsDirty && (
+                <span className="h-1 w-1 rounded-full bg-[#c6a87c]" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onResetColorWheels}
+              title="Restablecer todas las ruedas cromáticas"
+              className="flex h-5 w-5 items-center justify-center rounded-[2px] text-[#66666e] hover:bg-[#222227] hover:text-[#efece6]"
+            >
+              <RotateCcw className="h-2.5 w-2.5" />
+            </button>
+          </div>
+
+          {colorWheelsOpen && (
+            <div className="border-t border-[#1f1f23] bg-[#111113] px-2.5 py-2.5">
+              <ColorWheels
+                wheels={colorWheels}
+                onChangeWheel={onUpdateColorWheel}
+                onResetAll={onResetColorWheels}
+              />
+            </div>
+          )}
+        </section>
+
+        {/* BLOCK 3: Curvas (Luma, RGB, R, G, B) */}
+        <section className="border-b border-[#1f1f23]">
+          <div className="flex h-7 items-center justify-between bg-[#151518] px-2.5">
             <button
               type="button"
               id="toggle-section-curves"
@@ -360,30 +418,30 @@ export function InspectorPanel({
               className="flex flex-1 items-center gap-1.5 text-left"
             >
               {curvesOpen ? (
-                <ChevronDown className="h-3.5 w-3.5 text-[#8e8b84]" />
+                <ChevronDown className="h-3 w-3 text-[#7c7c85]" />
               ) : (
-                <ChevronRight className="h-3.5 w-3.5 text-[#8e8b84]" />
+                <ChevronRight className="h-3 w-3 text-[#7c7c85]" />
               )}
-              <Activity className="h-3 w-3 text-[#c6a87c]" />
-              <span className="text-[11px] font-semibold tracking-[0.04em] text-[#efece6] uppercase">
+              <Activity className="h-3 w-3 text-[#8e8b84]" />
+              <span className="text-[10px] font-semibold tracking-[0.08em] text-[#d4d4da] uppercase">
                 Curvas
               </span>
               {curvesDirty && (
-                <span className="h-1.5 w-1.5 rounded-full bg-[#c6a87c]" />
+                <span className="h-1 w-1 rounded-full bg-[#c6a87c]" />
               )}
             </button>
             <button
               type="button"
               onClick={onResetAllCurves}
               title="Restablecer todas las curvas"
-              className="flex h-5 w-5 items-center justify-center rounded text-[#6f6f7a] hover:bg-[#26262d] hover:text-[#efece6]"
+              className="flex h-5 w-5 items-center justify-center rounded-[2px] text-[#66666e] hover:bg-[#222227] hover:text-[#efece6]"
             >
-              <RotateCcw className="h-3 w-3" />
+              <RotateCcw className="h-2.5 w-2.5" />
             </button>
           </div>
 
           {curvesOpen && (
-            <div className="p-2.5">
+            <div className="border-t border-[#1f1f23] bg-[#111113] px-2.5 py-2">
               <CurveEditor
                 curves={curves}
                 histogram={histogram}
@@ -394,9 +452,9 @@ export function InspectorPanel({
           )}
         </section>
 
-        {/* BLOCK 3: Color Editor / Slice HSL */}
-        <section className="overflow-hidden rounded border border-[#272521] bg-[#17171b]">
-          <div className="flex items-center justify-between border-b border-[#272521] bg-[#1b1b1f] px-2.5 py-1.5">
+        {/* BLOCK 4: Color Editor / Slice HSL */}
+        <section className="border-b border-[#1f1f23]">
+          <div className="flex h-7 items-center justify-between bg-[#151518] px-2.5">
             <button
               type="button"
               id="toggle-section-color-editor"
@@ -404,30 +462,30 @@ export function InspectorPanel({
               className="flex flex-1 items-center gap-1.5 text-left"
             >
               {colorEditorOpen ? (
-                <ChevronDown className="h-3.5 w-3.5 text-[#8e8b84]" />
+                <ChevronDown className="h-3 w-3 text-[#7c7c85]" />
               ) : (
-                <ChevronRight className="h-3.5 w-3.5 text-[#8e8b84]" />
+                <ChevronRight className="h-3 w-3 text-[#7c7c85]" />
               )}
-              <Palette className="h-3 w-3 text-[#c6a87c]" />
-              <span className="text-[11px] font-semibold tracking-[0.04em] text-[#efece6] uppercase">
+              <Palette className="h-3 w-3 text-[#8e8b84]" />
+              <span className="text-[10px] font-semibold tracking-[0.08em] text-[#d4d4da] uppercase">
                 Color Editor (HSL)
               </span>
               {colorEditorDirty && (
-                <span className="h-1.5 w-1.5 rounded-full bg-[#c6a87c]" />
+                <span className="h-1 w-1 rounded-full bg-[#c6a87c]" />
               )}
             </button>
             <button
               type="button"
               onClick={onResetColorEditor}
               title="Restablecer Color Editor"
-              className="flex h-5 w-5 items-center justify-center rounded text-[#6f6f7a] hover:bg-[#26262d] hover:text-[#efece6]"
+              className="flex h-5 w-5 items-center justify-center rounded-[2px] text-[#66666e] hover:bg-[#222227] hover:text-[#efece6]"
             >
-              <RotateCcw className="h-3 w-3" />
+              <RotateCcw className="h-2.5 w-2.5" />
             </button>
           </div>
 
           {colorEditorOpen && (
-            <div className="space-y-2.5 p-2.5">
+            <div className="space-y-2 border-t border-[#1f1f23] bg-[#111113] px-2.5 py-2">
               {/* Quick Skin Tone Mode Toggle */}
               <button
                 type="button"
@@ -442,25 +500,25 @@ export function InspectorPanel({
                     setSelectedColorRange("oranges");
                   }
                 }}
-                className={`flex w-full items-center justify-between rounded-[2px] border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
+                className={`flex w-full items-center justify-between rounded-[2px] border px-2 py-1 text-[10px] font-medium transition-colors ${
                   colorEditor.skinToneMode
-                    ? "border-[#c6a87c] bg-[#c6a87c]/15 text-[#efece6]"
-                    : "border-[#272521] bg-[#1b1b1f] text-[#a6a299] hover:border-[#3c3934] hover:text-[#efece6]"
+                    ? "border-[#c6a87c]/70 bg-[#c6a87c]/12 text-[#efece6]"
+                    : "border-[#26262a] bg-[#18181b] text-[#9a9aa2] hover:border-[#3c3c44] hover:text-[#efece6]"
                 }`}
               >
                 <span className="flex items-center gap-1.5">
-                  <UserRound className="h-3.5 w-3.5 text-[#d2844c]" />
-                  <span>Modo Tono de Piel</span>
+                  <UserRound className="h-3 w-3 text-[#d2844c]" />
+                  <span>Tono de piel</span>
                 </span>
-                <span className="font-mono text-[9.5px] uppercase text-[#c6a87c]">
-                  {colorEditor.skinToneMode ? "Activo" : "Off"}
+                <span className="font-mono text-[9px] uppercase text-[#c6a87c]">
+                  {colorEditor.skinToneMode ? "ON" : "OFF"}
                 </span>
               </button>
 
               {colorEditor.skinToneMode && (
                 <PrecisionSlider
                   id="hsl-skin-uniformity"
-                  label="Uniformidad de piel"
+                  label="Uniformidad"
                   value={colorEditor.skinUniformity}
                   min={0}
                   max={100}
@@ -494,18 +552,18 @@ export function InspectorPanel({
                       id={`hsl-range-${range.id}`}
                       onClick={() => setSelectedColorRange(range.id)}
                       title={range.label}
-                      className={`relative flex h-7 items-center justify-center rounded-[2px] border transition-colors ${
+                      className={`relative flex h-6 items-center justify-center rounded-[2px] border transition-colors ${
                         isSelected
-                          ? "border-[#efece6] bg-[#222228]"
-                          : "border-[#272521] bg-[#141416] hover:border-[#3c3934]"
-                      } ${mutedInSkin ? "opacity-35" : ""}`}
+                          ? "border-[#efece6]/70 bg-[#222227]"
+                          : "border-[#222227] bg-[#161619] hover:border-[#38383f]"
+                      } ${mutedInSkin ? "opacity-30" : ""}`}
                     >
                       <span
-                        className="h-3.5 w-3.5 rounded-full border border-black/40"
+                        className="h-2.5 w-2.5 rounded-full"
                         style={{ backgroundColor: range.swatch }}
                       />
                       {modified && (
-                        <span className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-[#c6a87c]" />
+                        <span className="absolute right-0.5 top-0.5 h-1 w-1 rounded-full bg-[#c6a87c]" />
                       )}
                     </button>
                   );
@@ -513,10 +571,10 @@ export function InspectorPanel({
               </div>
 
               {/* Selected range label + individual reset */}
-              <div className="flex items-center justify-between text-[10.5px]">
-                <span className="flex items-center gap-1.5 font-medium text-[#efece6]">
+              <div className="flex items-center justify-between text-[10px]">
+                <span className="flex items-center gap-1.5 text-[#d4d4da]">
                   <span
-                    className="h-2 w-2 rounded-full"
+                    className="h-1.5 w-1.5 rounded-full"
                     style={{ backgroundColor: activeRangeMeta.swatch }}
                   />
                   {activeRangeMeta.label}
@@ -524,17 +582,17 @@ export function InspectorPanel({
                 <button
                   type="button"
                   onClick={resetActiveRange}
-                  className="text-[10px] text-[#8e8b84] hover:text-[#c6a87c]"
+                  className="text-[9.5px] text-[#7c7c85] hover:text-[#c6a87c]"
                 >
-                  Reset rango
+                  Reset
                 </button>
               </div>
 
               {/* Hue / Saturation / Luminance sliders */}
-              <div className="space-y-2 border-t border-[#222228] pt-2">
+              <div className="space-y-1.5 border-t border-[#1f1f23] pt-1.5">
                 <PrecisionSlider
                   id="hsl-hue"
-                  label="Matiz (Hue)"
+                  label="Matiz"
                   value={activeRangeValues.hue}
                   min={-30}
                   max={30}
@@ -569,9 +627,9 @@ export function InspectorPanel({
           )}
         </section>
 
-        {/* BLOCK 4: Detalle, Estructura y Acabado Fílmico */}
-        <section className="overflow-hidden rounded border border-[#272521] bg-[#17171b]">
-          <div className="flex items-center justify-between border-b border-[#272521] bg-[#1b1b1f] px-2.5 py-1.5">
+        {/* BLOCK 5: Detalle, Estructura y Acabado Fílmico */}
+        <section className="border-b border-[#1f1f23]">
+          <div className="flex h-7 items-center justify-between bg-[#151518] px-2.5">
             <button
               type="button"
               id="toggle-section-detail"
@@ -579,16 +637,16 @@ export function InspectorPanel({
               className="flex flex-1 items-center gap-1.5 text-left"
             >
               {detailOpen ? (
-                <ChevronDown className="h-3.5 w-3.5 text-[#8e8b84]" />
+                <ChevronDown className="h-3 w-3 text-[#7c7c85]" />
               ) : (
-                <ChevronRight className="h-3.5 w-3.5 text-[#8e8b84]" />
+                <ChevronRight className="h-3 w-3 text-[#7c7c85]" />
               )}
-              <Film className="h-3 w-3 text-[#c6a87c]" />
-              <span className="text-[11px] font-semibold tracking-[0.04em] text-[#efece6] uppercase">
-                Detalle y Fílmico
+              <Film className="h-3 w-3 text-[#8e8b84]" />
+              <span className="text-[10px] font-semibold tracking-[0.08em] text-[#d4d4da] uppercase">
+                Detalle y Grano
               </span>
               {detailDirty && (
-                <span className="h-1.5 w-1.5 rounded-full bg-[#c6a87c]" />
+                <span className="h-1 w-1 rounded-full bg-[#c6a87c]" />
               )}
             </button>
             <button
@@ -598,17 +656,16 @@ export function InspectorPanel({
                 onResetEffects();
               }}
               title="Restablecer Detalle, Viñeta y Grano"
-              className="flex h-5 w-5 items-center justify-center rounded text-[#6f6f7a] hover:bg-[#26262d] hover:text-[#efece6]"
+              className="flex h-5 w-5 items-center justify-center rounded-[2px] text-[#66666e] hover:bg-[#222227] hover:text-[#efece6]"
             >
-              <RotateCcw className="h-3 w-3" />
+              <RotateCcw className="h-2.5 w-2.5" />
             </button>
           </div>
 
           {detailOpen && (
-            <div className="space-y-3 p-2.5">
-              {/* Claridad y Estructura */}
-              <div className="space-y-2">
-                <p className="text-[9.5px] font-semibold tracking-[0.06em] text-[#8e8b84] uppercase">
+            <div className="space-y-2.5 border-t border-[#1f1f23] bg-[#111113] px-2.5 py-2">
+              <div className="space-y-1.5">
+                <p className="text-[9px] font-semibold tracking-[0.08em] text-[#6c6c75] uppercase">
                   Micro-contraste
                 </p>
                 <PrecisionSlider
@@ -633,9 +690,8 @@ export function InspectorPanel({
                 />
               </div>
 
-              {/* Viñeta */}
-              <div className="space-y-2 border-t border-[#222228] pt-2.5">
-                <p className="text-[9.5px] font-semibold tracking-[0.06em] text-[#8e8b84] uppercase">
+              <div className="space-y-1.5 border-t border-[#1f1f23] pt-2">
+                <p className="text-[9px] font-semibold tracking-[0.08em] text-[#6c6c75] uppercase">
                   Viñeta
                 </p>
                 <PrecisionSlider
@@ -650,7 +706,7 @@ export function InspectorPanel({
                 />
                 <PrecisionSlider
                   id="fx-vignette-feather"
-                  label="Pluma (Feather)"
+                  label="Pluma"
                   value={effects.vignetteFeather}
                   min={0}
                   max={100}
@@ -670,14 +726,13 @@ export function InspectorPanel({
                 />
               </div>
 
-              {/* Grano de película */}
-              <div className="space-y-2 border-t border-[#222228] pt-2.5">
-                <p className="text-[9.5px] font-semibold tracking-[0.06em] text-[#8e8b84] uppercase">
-                  Grano de película
+              <div className="space-y-1.5 border-t border-[#1f1f23] pt-2">
+                <p className="text-[9px] font-semibold tracking-[0.08em] text-[#6c6c75] uppercase">
+                  Grano fílmico
                 </p>
                 <PrecisionSlider
                   id="fx-grain-amount"
-                  label="Cantidad (Impacto)"
+                  label="Cantidad"
                   value={effects.grainAmount}
                   min={0}
                   max={100}
@@ -686,7 +741,7 @@ export function InspectorPanel({
                 />
                 <PrecisionSlider
                   id="fx-grain-size"
-                  label="Tamaño / Rugosidad"
+                  label="Tamaño"
                   value={effects.grainSize}
                   min={0}
                   max={100}
@@ -699,31 +754,28 @@ export function InspectorPanel({
           )}
         </section>
 
-        {/* BLOCK 5: IA por Zonas (tipo Evoto) */}
-        <section className="overflow-hidden rounded border border-[#272521] bg-[#17171b]">
+        {/* BLOCK 6: IA por Zonas */}
+        <section className="border-b border-[#1f1f23]">
           <button
             type="button"
             onClick={() => setAiOpen((o) => !o)}
-            className="flex w-full items-center justify-between border-b border-[#272521] bg-[#1b1b1f] px-2.5 py-1.5 text-left"
+            className="flex h-7 w-full items-center justify-between bg-[#151518] px-2.5 text-left"
           >
             <span className="flex items-center gap-1.5">
               {aiOpen ? (
-                <ChevronDown className="h-3.5 w-3.5 text-[#8e8b84]" />
+                <ChevronDown className="h-3 w-3 text-[#7c7c85]" />
               ) : (
-                <ChevronRight className="h-3.5 w-3.5 text-[#8e8b84]" />
+                <ChevronRight className="h-3 w-3 text-[#7c7c85]" />
               )}
-              <Wand2 className="h-3 w-3 text-[#c6a87c]" />
-              <span className="text-[11px] font-semibold tracking-[0.04em] text-[#efece6] uppercase">
+              <Wand2 className="h-3 w-3 text-[#8e8b84]" />
+              <span className="text-[10px] font-semibold tracking-[0.08em] text-[#d4d4da] uppercase">
                 IA por Zonas
               </span>
-            </span>
-            <span className="font-mono text-[9px] tracking-[0.04em] text-[#6f6f7a] uppercase">
-              Evoto
             </span>
           </button>
 
           {aiOpen && (
-            <div className="divide-y divide-[#25252b]">
+            <div className="divide-y divide-[#1c1c20] border-t border-[#1f1f23]">
               {ZONE_LIST.map((zone) => {
                 const meta = LAYER_TYPE_META[zone];
                 const Icon = ZONE_ICONS[zone];
@@ -757,19 +809,19 @@ export function InspectorPanel({
                 })();
 
                 return (
-                  <div key={zone} className="bg-[#16161a]">
-                    <div className="flex items-center gap-1.5 px-2.5 py-2">
+                  <div key={zone} className="bg-[#121214]">
+                    <div className="flex h-7 items-center gap-1.5 px-2.5 hover:bg-[#17171a]">
                       <button
                         type="button"
                         onClick={() => setExpandedZone(isExpanded ? null : zone)}
                         className="flex flex-1 items-center gap-2 text-left"
                       >
-                        <Icon className="h-3.5 w-3.5 text-[#c8c8d2]" />
-                        <span className="text-[11.5px] font-medium text-[#efece6]">
+                        <Icon className="h-3 w-3 text-[#9a9aa2]" />
+                        <span className="text-[10.5px] font-medium text-[#d8d8e0]">
                           {meta.label}
                         </span>
                         {hasActiveValues && (
-                          <span className="h-1.5 w-1.5 rounded-full bg-[#c6a87c]" />
+                          <span className="h-1 w-1 rounded-full bg-[#c6a87c]" />
                         )}
                       </button>
 
@@ -781,10 +833,10 @@ export function InspectorPanel({
                             ? `Ocultar máscara de ${meta.label}`
                             : `Ver máscara de ${meta.label}`
                         }
-                        className={`flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] font-medium transition-colors ${
+                        className={`flex h-5 items-center gap-1 rounded-[2px] border px-1.5 text-[9.5px] font-medium transition-colors ${
                           maskShown
-                            ? "border-[#e03e3e]/70 bg-[#e03e3e]/20 text-[#f7c5c5]"
-                            : "border-[#272521] bg-[#1b1b1f] text-[#a6a299] hover:text-[#efece6]"
+                            ? "border-[#e03e3e]/60 bg-[#e03e3e]/15 text-[#f3b6b6]"
+                            : "border-transparent bg-transparent text-[#7c7c85] hover:bg-[#222227] hover:text-[#efece6]"
                         }`}
                       >
                         {maskShown ? (
@@ -792,17 +844,16 @@ export function InspectorPanel({
                         ) : (
                           <Eye className="h-2.5 w-2.5" />
                         )}
-                        <span className="hidden xl:inline">Máscara</span>
                       </button>
                     </div>
 
                     {isExpanded && (
-                      <div className="space-y-2.5 border-t border-[#222228] bg-[#131317] px-2.5 py-2.5">
+                      <div className="space-y-2 border-t border-[#1c1c20] bg-[#101012] px-2.5 py-2">
                         {zone === "skin" && (
                           <>
                             {/* 1. Limpieza */}
                             <div className="space-y-1.5">
-                              <p className="text-[9.5px] font-semibold tracking-[0.06em] text-[#8e8b84] uppercase">
+                              <p className="text-[9px] font-semibold tracking-[0.08em] text-[#6c6c75] uppercase">
                                 1 · Limpieza
                               </p>
                               <PrecisionSlider
@@ -830,9 +881,9 @@ export function InspectorPanel({
                             </div>
 
                             {/* 2. Suavidad (Separación de frecuencias real) */}
-                            <div className="space-y-1.5 border-t border-[#222228] pt-2">
-                              <p className="text-[9.5px] font-semibold tracking-[0.06em] text-[#8e8b84] uppercase">
-                                2 · Suavidad (Frecuencias)
+                            <div className="space-y-1.5 border-t border-[#1c1c20] pt-2">
+                              <p className="text-[9px] font-semibold tracking-[0.08em] text-[#6c6c75] uppercase">
+                                2 · Suavidad (HF/LF)
                               </p>
                               <PrecisionSlider
                                 id="zone-skin-smooth"
@@ -860,9 +911,9 @@ export function InspectorPanel({
                             </div>
 
                             {/* 3. Matizador entre tonos */}
-                            <div className="space-y-1.5 border-t border-[#222228] pt-2">
-                              <p className="text-[9.5px] font-semibold tracking-[0.06em] text-[#8e8b84] uppercase">
-                                3 · Matizador entre tonos
+                            <div className="space-y-1.5 border-t border-[#1c1c20] pt-2">
+                              <p className="text-[9px] font-semibold tracking-[0.08em] text-[#6c6c75] uppercase">
+                                3 · Matizador
                               </p>
                               <PrecisionSlider
                                 id="zone-skin-even"
@@ -884,7 +935,7 @@ export function InspectorPanel({
                                 defaultValue={0}
                                 bipolar
                                 signed
-                                trackGradient="linear-gradient(90deg, #4b7bb8 0%, #3c3934 50%, #c88d4b 100%)"
+                                trackGradient="linear-gradient(90deg, #4b7bb8 0%, #3a3a42 50%, #c88d4b 100%)"
                                 onChange={(v) =>
                                   onUpdateZoneParams("skin", { localTemp: v })
                                 }
@@ -908,10 +959,10 @@ export function InspectorPanel({
                               id="btn-split-skin-layers"
                               onClick={onSplitSkinLayers}
                               title="Crea 3 capas separadas en el stack: Limpieza, Suavidad (HF/LF) y Matizador"
-                              className="flex w-full items-center justify-center gap-1.5 rounded border border-[#272521] bg-[#1b1b1f] py-1.5 text-[10px] font-medium text-[#d4d4dc] transition-colors hover:border-[#c6a87c]/60 hover:text-[#d6be99]"
+                              className="flex w-full items-center justify-center gap-1.5 rounded-[2px] border border-[#26262a] bg-[#18181b] py-1 text-[9.5px] font-medium text-[#c4c4cc] transition-colors hover:border-[#c6a87c]/55 hover:text-[#d6be99]"
                             >
-                              <Layers className="h-3 w-3 text-[#c6a87c]" />
-                              <span>Separar piel en 3 capas</span>
+                              <Layers className="h-2.5 w-2.5 text-[#c6a87c]" />
+                              <span>Separar en 3 capas</span>
                             </button>
                           </>
                         )}
@@ -1029,17 +1080,17 @@ export function InspectorPanel({
                           </>
                         )}
 
-                        <div className="flex items-center gap-1.5 pt-1">
+                        <div className="flex items-center gap-1 pt-0.5">
                           <button
                             type="button"
                             disabled={isBusy}
                             onClick={() => onRunAutoSegment(zone)}
-                            className="flex flex-1 items-center justify-center gap-1 rounded border border-[#272521] bg-[#1b1b1f] px-2 py-1.5 text-[10.5px] font-medium text-[#d4d4dc] transition-colors hover:border-[#c6a87c]/60 hover:text-[#d6be99] disabled:opacity-50"
+                            className="flex flex-1 items-center justify-center gap-1 rounded-[2px] border border-[#26262a] bg-[#18181b] px-2 py-1 text-[9.5px] font-medium text-[#c4c4cc] transition-colors hover:border-[#c6a87c]/55 hover:text-[#d6be99] disabled:opacity-45"
                           >
                             {isBusy ? (
-                              <Loader2 className="h-3 w-3 animate-spin text-[#c6a87c]" />
+                              <Loader2 className="h-2.5 w-2.5 animate-spin text-[#c6a87c]" />
                             ) : (
-                              <Sparkles className="h-3 w-3 text-[#c6a87c]" />
+                              <Sparkles className="h-2.5 w-2.5 text-[#c6a87c]" />
                             )}
                             <span>{isBusy ? "Segmentando…" : "Auto-IA"}</span>
                           </button>
@@ -1052,10 +1103,10 @@ export function InspectorPanel({
                                 ? `Enfocar capa "${zoneLayer.name}"`
                                 : `Crear nueva capa de ${meta.label}`
                             }
-                            className="flex items-center justify-center gap-1 rounded border border-[#272521] bg-[#1b1b1f] px-2 py-1.5 text-[10.5px] font-medium text-[#b4b4be] transition-colors hover:border-[#3c3934] hover:text-[#efece6]"
+                            className="flex items-center justify-center gap-1 rounded-[2px] border border-[#26262a] bg-[#18181b] px-2 py-1 text-[9.5px] font-medium text-[#a0a0a8] transition-colors hover:border-[#3c3c44] hover:text-[#efece6]"
                           >
-                            <Link2 className="h-3 w-3" />
-                            <span>{zoneLayer ? "Ir a capa" : "Crear capa"}</span>
+                            <Link2 className="h-2.5 w-2.5" />
+                            <span>{zoneLayer ? "Capa" : "Crear"}</span>
                           </button>
 
                           <button
@@ -1063,20 +1114,18 @@ export function InspectorPanel({
                             onClick={() => onResetZone(zone)}
                             title={`Restablecer ${meta.label}`}
                             aria-label={`Restablecer ${meta.label}`}
-                            className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded border border-[#272521] bg-[#1b1b1f] text-[#6f6f7a] hover:bg-[#222228] hover:text-[#efece6]"
+                            className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[2px] border border-[#26262a] bg-[#18181b] text-[#66666e] hover:bg-[#222227] hover:text-[#efece6]"
                           >
-                            <RotateCcw className="h-3 w-3" />
+                            <RotateCcw className="h-2.5 w-2.5" />
                           </button>
                         </div>
 
-                        <div className="flex items-center justify-between text-[9.5px] text-[#6f6f7a]">
-                          <span>
-                            {zoneLayer
-                              ? `Vinculada: ${zoneLayer.name}`
-                              : "Sin capa vinculada"}
+                        <div className="flex items-center justify-between text-[9px] text-[#5c5c64]">
+                          <span className="truncate">
+                            {zoneLayer ? zoneLayer.name : "Sin máscara"}
                           </span>
                           <span className="font-mono uppercase">
-                            {zoneLayer?.mask.source ?? "pendiente"}
+                            {zoneLayer?.mask.source ?? "—"}
                           </span>
                         </div>
                       </div>
@@ -1089,18 +1138,18 @@ export function InspectorPanel({
         </section>
       </div>
 
-      {/* Footer status: Toggle between real MediaPipe Tasks Vision & offline Local fallback */}
-      <div className="flex items-center justify-between gap-2 border-t border-[#272521] bg-[#111114] px-3 py-2 text-[10px] text-[#6f6f7a]">
+      {/* Footer AI provider switch */}
+      <div className="flex h-7 items-center justify-between gap-2 border-t border-[#1f1f23] bg-[#101012] px-2.5 text-[9.5px] text-[#66666e]">
         <span className="truncate font-mono">{providerId}</span>
         <button
           type="button"
           id="btn-toggle-ai-provider"
           onClick={onToggleAiMode}
           title="Alternar entre segmentación real MediaPipe Tasks Vision y modo offline local"
-          className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9.5px] uppercase transition-colors ${
+          className={`shrink-0 rounded-[2px] border px-1.5 py-[1px] font-mono text-[8.5px] uppercase transition-colors ${
             aiMode === "mediapipe"
-              ? "border-[#c6a87c]/60 bg-[#c6a87c]/15 text-[#d6be99]"
-              : "border-[#272521] bg-[#1b1b1f] text-[#a6a299] hover:text-[#efece6]"
+              ? "border-[#c6a87c]/50 bg-[#c6a87c]/12 text-[#d6be99]"
+              : "border-[#26262a] bg-[#18181b] text-[#8e8e96] hover:text-[#efece6]"
           }`}
         >
           {aiMode === "mediapipe" ? "MediaPipe" : "Local"}

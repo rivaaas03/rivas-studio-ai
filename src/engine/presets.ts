@@ -170,6 +170,11 @@ export function createPresetFromLayer(name: string, layer: EditorLayer): StudioP
       g: layer.curves.g.map((p) => ({ ...p })),
       b: layer.curves.b.map((p) => ({ ...p })),
     },
+    colorWheels: {
+      shadows: { ...layer.colorWheels.shadows },
+      midtones: { ...layer.colorWheels.midtones },
+      highlights: { ...layer.colorWheels.highlights },
+    },
     colorEditor: {
       skinToneMode: layer.colorEditor.skinToneMode,
       skinUniformity: layer.colorEditor.skinUniformity,

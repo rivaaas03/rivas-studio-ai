@@ -42,17 +42,16 @@ export function SyncModal({
         role="dialog"
         aria-modal="true"
         aria-label="Sincronizar sesión"
-        className="w-full max-w-sm rounded-md border border-[#272521] bg-[#141416] shadow-2xl"
+        className="w-full max-w-sm rounded-[2px] border border-[#26262a] bg-[#141417] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-[#272521] px-4 py-3">
+        <div className="flex items-center justify-between border-b border-[#1f1f23] px-3.5 py-2.5">
           <div>
-            <h2 className="text-[13px] font-semibold text-[#efece6]">
-              Sincronizar sesión (Lote)
+            <h2 className="text-[11.5px] font-semibold tracking-[0.04em] text-[#efece6] uppercase">
+              Sincronizar sesión
             </h2>
-            <p className="text-[11px] text-[#8e8b84]">
-              Copiar ajustes desde <span className="text-[#efece6]">{sourceName}</span> a{" "}
-              <span className="font-mono tabular-nums text-[#c6a87c]">{targetCount}</span>{" "}
+            <p className="font-mono text-[10px] text-[#7c7c85]">
+              {sourceName} → <span className="tabular-nums text-[#c6a87c]">{targetCount}</span>{" "}
               {targetCount === 1 ? "foto" : "fotos"}
             </p>
           </div>
@@ -60,14 +59,14 @@ export function SyncModal({
             type="button"
             onClick={onClose}
             aria-label="Cerrar sincronización"
-            className="flex h-6 w-6 items-center justify-center rounded text-[#8e8b84] hover:bg-[#222228] hover:text-[#efece6]"
+            className="flex h-6 w-6 items-center justify-center rounded-[2px] text-[#7c7c85] hover:bg-[#222227] hover:text-[#efece6]"
           >
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
 
-        <div className="space-y-2.5 p-4">
-          <label className="flex cursor-pointer items-start gap-2.5 rounded border border-[#272521] bg-[#1b1b1f] p-2.5 hover:border-[#3c3934]">
+        <div className="divide-y divide-[#1f1f23]">
+          <label className="flex cursor-pointer items-start gap-2.5 px-3.5 py-2.5 hover:bg-[#19191d]">
             <input
               type="checkbox"
               checked={options.includeLayerStructure}
@@ -77,16 +76,16 @@ export function SyncModal({
               className="mt-0.5 accent-[#c6a87c]"
             />
             <div>
-              <span className="block text-[12px] font-medium text-[#efece6]">
+              <span className="block text-[11px] font-medium text-[#efece6]">
                 Stack de capas completo
               </span>
-              <span className="block text-[11px] text-[#8e8b84]">
-                Replica orden z-order, opacidad y modos de fusión en cada foto.
+              <span className="block text-[10px] text-[#7c7c85]">
+                Orden z-order, opacidad y modos de fusión.
               </span>
             </div>
           </label>
 
-          <label className="flex cursor-pointer items-start gap-2.5 rounded border border-[#272521] bg-[#1b1b1f] p-2.5 hover:border-[#3c3934]">
+          <label className="flex cursor-pointer items-start gap-2.5 px-3.5 py-2.5 hover:bg-[#19191d]">
             <input
               type="checkbox"
               checked={options.includeColor}
@@ -96,16 +95,16 @@ export function SyncModal({
               className="mt-0.5 accent-[#c6a87c]"
             />
             <div>
-              <span className="block text-[12px] font-medium text-[#efece6]">
+              <span className="block text-[11px] font-medium text-[#efece6]">
                 Revelado y Color
               </span>
-              <span className="block text-[11px] text-[#8e8b84]">
-                Exposición, contraste, altas luces, sombras, temperatura y saturación.
+              <span className="block text-[10px] text-[#7c7c85]">
+                Exposición, curvas, ruedas cromáticas, HSL, detalle y grano.
               </span>
             </div>
           </label>
 
-          <label className="flex cursor-pointer items-start gap-2.5 rounded border border-[#272521] bg-[#1b1b1f] p-2.5 hover:border-[#3c3934]">
+          <label className="flex cursor-pointer items-start gap-2.5 px-3.5 py-2.5 hover:bg-[#19191d]">
             <input
               type="checkbox"
               checked={options.includeZones}
@@ -115,21 +114,21 @@ export function SyncModal({
               className="mt-0.5 accent-[#c6a87c]"
             />
             <div>
-              <span className="block text-[12px] font-medium text-[#efece6]">
-                Retoque IA por Zonas (auto-recalcula máscaras)
+              <span className="block text-[11px] font-medium text-[#efece6]">
+                IA por Zonas
               </span>
-              <span className="block text-[11px] text-[#8e8b84]">
-                Aplica parámetros de Piel, Ojos, Ropa y Fondo re-segmentando cada sujeto.
+              <span className="block text-[10px] text-[#7c7c85]">
+                Piel, ojos, ropa y fondo con re-segmentación automática.
               </span>
             </div>
           </label>
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-[#272521] px-4 py-3">
+        <div className="flex items-center justify-end gap-1.5 border-t border-[#1f1f23] px-3.5 py-2.5">
           <button
             type="button"
             onClick={onClose}
-            className="rounded border border-[#272521] bg-[#1b1b1f] px-3 py-1.5 text-[12px] font-medium text-[#b4b4be] hover:bg-[#222228] hover:text-[#efece6]"
+            className="rounded-[2px] border border-[#26262a] bg-[#18181b] px-2.5 py-1 text-[10.5px] font-medium text-[#a6a6ae] hover:bg-[#222227] hover:text-[#efece6]"
           >
             Cancelar
           </button>
@@ -137,10 +136,10 @@ export function SyncModal({
             type="button"
             disabled={!canSync || syncing}
             onClick={() => onConfirm(options)}
-            className="flex items-center gap-1.5 rounded bg-[#c6a87c] px-3.5 py-1.5 text-[12px] font-semibold text-[#0a0a0b] transition-colors hover:bg-[#d6be99] disabled:opacity-50"
+            className="flex items-center gap-1.5 rounded-[2px] bg-[#c6a87c] px-3 py-1 text-[10.5px] font-semibold text-[#0b0b0d] transition-colors hover:bg-[#d6be99] disabled:opacity-50"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
-            {syncing ? "Sincronizando…" : "Aplicar a la sesión"}
+            <RefreshCw className={`h-3 w-3 ${syncing ? "animate-spin" : ""}`} />
+            {syncing ? "Sincronizando…" : "Aplicar"}
           </button>
         </div>
       </div>

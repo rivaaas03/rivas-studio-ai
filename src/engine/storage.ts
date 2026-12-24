@@ -5,6 +5,7 @@ import {
   DEFAULT_EFFECTS,
   DEFAULT_ZONE_PARAMS,
   cloneColorEditor,
+  cloneColorWheels,
   cloneCurves,
 } from "./defaults";
 
@@ -18,7 +19,7 @@ export interface SaveResult {
 
 /**
  * Ensures older rivas-studio-project/v1 sidecars load cleanly with
- * sensible defaults for Curves, Color Editor, Detail, and Film Effects.
+ * sensible defaults for Curves, Color Wheels, Color Editor, Detail, and Film Effects.
  */
 function normalizeLayer(raw: Partial<EditorLayer>): EditorLayer {
   return {
@@ -30,6 +31,7 @@ function normalizeLayer(raw: Partial<EditorLayer>): EditorLayer {
     blendMode: raw.blendMode ?? "normal",
     develop: { ...DEFAULT_DEVELOP, ...(raw.develop ?? {}) },
     curves: cloneCurves(raw.curves),
+    colorWheels: cloneColorWheels(raw.colorWheels),
     colorEditor: cloneColorEditor(raw.colorEditor),
     detail: { ...DEFAULT_DETAIL, ...(raw.detail ?? {}) },
     effects: { ...DEFAULT_EFFECTS, ...(raw.effects ?? {}) },
