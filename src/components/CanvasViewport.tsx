@@ -28,6 +28,7 @@ interface CanvasViewportProps {
   brush: BrushToolState;
   splitPosition: number;
   hasMaskOverlay: boolean;
+  isInteracting?: boolean;
   onSplitChange: (pos: number) => void;
   onToggleActiveMaskOverlay: () => void;
   onHistogramUpdate: (data: HistogramData) => void;
@@ -44,6 +45,7 @@ export function CanvasViewport({
   brush,
   splitPosition,
   hasMaskOverlay,
+  isInteracting = false,
   onSplitChange,
   onToggleActiveMaskOverlay,
   onHistogramUpdate,
@@ -59,6 +61,12 @@ export function CanvasViewport({
   const sideBeforeRef = useRef<HTMLCanvasElement | null>(null);
   const sideAfterRef = useRef<HTMLCanvasElement | null>(null);
   const renderTokenRef = useRef(0);
+  const renderRafRef = useRef<number | null>(null);
+  const onHistogramRef = useRef(onHistogramUpdate);
+
+  useEffect(() => {
+    onHistogramRef.current = onHistogramUpdate;
+  }, [onHistogramUpdate]);
 
   const [holdOriginal, setHoldOriginal] = useState(false);
 
@@ -150,53 +158,82 @@ export function CanvasViewport({
     };
   }, []);
 
-  // Render pipeline whenever photo or its layers change
+  // Render untouched Before canvas ONLY when photo source or view mode changes (never during drag)
+  const photoSrc = photo?.src ?? null;
+  useEffect(() => {
+    if (!photo || !photoSrc) return;
+    let cancelled = false;
+    const beforeTarget =
+      viewMode === "side-by-side" ? sideBeforeRef.current : beforeCanvasRef.current;
+    if (!beforeTarget) return;
+
+    renderPhotoToCanvas(photo, beforeTarget, {
+      maxEdge: 1400,
+      bypassAllLayers: true,
+      showMaskOverlays: false,
+    }).catch((err) => {
+      if (!cancelled) console.error("Error en renderizado base:", err);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePhotoId, photoSrc, viewMode]);
+
+  // Coalesced rAF render pipeline for After canvas:
+  // - While dragging (`isInteracting`), renders a 1400px working proxy and skips heavy histogram/spinner churn
+  // - On pointerup / commit, renders full native resolution (`maxEdge: 0`) and refreshes histogram once
   useEffect(() => {
     if (!photo) return;
     const token = ++renderTokenRef.current;
-    const timer = window.setTimeout(async () => {
-      setRendering(true);
+
+    if (renderRafRef.current !== null) {
+      window.cancelAnimationFrame(renderRafRef.current);
+      renderRafRef.current = null;
+    }
+
+    renderRafRef.current = window.requestAnimationFrame(async () => {
+      renderRafRef.current = null;
+      if (token !== renderTokenRef.current) return;
+
+      const afterTarget =
+        viewMode === "side-by-side" ? sideAfterRef.current : afterCanvasRef.current;
+      if (!afterTarget) return;
+
+      if (!isInteracting) {
+        setRendering(true);
+      }
+
       try {
-        const afterTarget =
-          viewMode === "side-by-side" ? sideAfterRef.current : afterCanvasRef.current;
-        const beforeTarget =
-          viewMode === "side-by-side" ? sideBeforeRef.current : beforeCanvasRef.current;
-
-        if (beforeTarget) {
-          await renderPhotoToCanvas(photo, beforeTarget, {
-            maxEdge: 960,
-            bypassAllLayers: true,
-            showMaskOverlays: false,
-          });
-        }
-
+        const result = await renderPhotoToCanvas(photo, afterTarget, {
+          maxEdge: isInteracting ? 1400 : 0,
+          showMaskOverlays: true,
+          bypassAllLayers: false,
+        });
         if (token !== renderTokenRef.current) return;
 
-        if (afterTarget) {
-          const result = await renderPhotoToCanvas(photo, afterTarget, {
-            maxEdge: 960,
-            showMaskOverlays: true,
-            bypassAllLayers: false,
-          });
-          if (token !== renderTokenRef.current) return;
+        if (!isInteracting) {
           setRenderedSize({ w: result.width, h: result.height });
           setLayersApplied(result.layersApplied);
-          onHistogramUpdate(computeHistogram(afterTarget, 96));
+          onHistogramRef.current(computeHistogram(afterTarget, 96));
         }
       } catch (err) {
         console.error("Error en renderizado:", err);
       } finally {
-        if (token === renderTokenRef.current) {
+        if (token === renderTokenRef.current && !isInteracting) {
           setRendering(false);
         }
       }
-    }, 18);
+    });
 
     return () => {
-      window.clearTimeout(timer);
+      if (renderRafRef.current !== null) {
+        window.cancelAnimationFrame(renderRafRef.current);
+        renderRafRef.current = null;
+      }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [photo, viewMode]);
+  }, [photo, viewMode, isInteracting]);
 
   const computeNormalizedPointer = useCallback((clientX: number, clientY: number) => {
     const el = imageFrameRef.current;

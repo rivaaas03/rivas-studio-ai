@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useContext, useState } from "react";
 import {
   Activity,
   ChevronDown,
@@ -60,7 +60,7 @@ import {
 } from "@/engine/defaults";
 import { createDefaultCurves } from "@/engine/curveUtils";
 import { Histogram } from "./Histogram";
-import { PrecisionSlider } from "./PrecisionSlider";
+import { PrecisionSlider, StudioInteractionContext } from "./PrecisionSlider";
 import { CurveEditor } from "./CurveEditor";
 import { ColorWheels } from "./ColorWheels";
 import { PresetsPanel } from "./PresetsPanel";
@@ -146,6 +146,7 @@ export function InspectorPanel({
   onLinkOrCreateZoneLayer,
   onSplitSkinLayers,
 }: InspectorPanelProps) {
+  const notifyDrag = useContext(StudioInteractionContext);
   const [developOpen, setDevelopOpen] = useState(true);
   const [curvesOpen, setCurvesOpen] = useState(false);
   const [colorWheelsOpen, setColorWheelsOpen] = useState(true);
@@ -401,6 +402,7 @@ export function InspectorPanel({
                 wheels={colorWheels}
                 onChangeWheel={onUpdateColorWheel}
                 onResetAll={onResetColorWheels}
+                onDragStateChange={notifyDrag ?? undefined}
               />
             </div>
           )}

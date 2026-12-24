@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import {
   CurveChannel,
@@ -15,6 +15,7 @@ import {
   sortCurvePoints,
 } from "@/engine/curveUtils";
 import { clamp } from "@/lib/utils";
+import { StudioInteractionContext } from "./PrecisionSlider";
 
 interface CurveEditorProps {
   curves: CurvesParams;
@@ -75,10 +76,19 @@ export function CurveEditor({
   onChangeChannel,
   onResetAll,
 }: CurveEditorProps) {
+  const notifyDrag = useContext(StudioInteractionContext);
   const [channel, setChannel] = useState<CurveChannel>("rgb");
   const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const pendingPointsRef = useRef<CurvePoint[] | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
 
   const activeMeta = CHANNELS.find((c) => c.id === channel) ?? CHANNELS[1];
   const points = useMemo(
@@ -137,7 +147,6 @@ export function CurveEditor({
     if (e.button !== 0) return;
     const { x, y } = toNormalized(e.clientX, e.clientY);
 
-    // Hit-test existing control points first
     const hitIdx = points.findIndex(
       (p) => Math.hypot(p.x - x, p.y - y) < 0.065
     );
@@ -145,10 +154,10 @@ export function CurveEditor({
       e.currentTarget.setPointerCapture(e.pointerId);
       setDraggingIdx(hitIdx);
       setSelectedIdx(hitIdx);
+      notifyDrag?.(true);
       return;
     }
 
-    // Add a new control point
     const next = sortCurvePoints([...points, { x, y }]);
     const createdIdx = next.findIndex((p) => Math.abs(p.x - x) < 0.008 && Math.abs(p.y - y) < 0.008);
     onChangeChannel(channel, next);
@@ -156,6 +165,7 @@ export function CurveEditor({
     const idx = createdIdx >= 0 ? createdIdx : null;
     setDraggingIdx(idx);
     setSelectedIdx(idx);
+    notifyDrag?.(true);
   };
 
   const handlePointerMoveSvg = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -164,7 +174,6 @@ export function CurveEditor({
     const next = points.map((p) => ({ ...p }));
     const lastIdx = next.length - 1;
     if (draggingIdx === 0) {
-      // Pin black point slightly left of next point
       next[0] = {
         x: clamp(x, 0, Math.max(0, next[1].x - 0.03)),
         y,
@@ -182,17 +191,34 @@ export function CurveEditor({
         y,
       };
     }
-    onChangeChannel(channel, next);
+    pendingPointsRef.current = next;
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+    }
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      const pts = pendingPointsRef.current;
+      pendingPointsRef.current = null;
+      if (pts) onChangeChannel(channel, pts);
+    });
   };
 
   const handlePointerUpSvg = (e: React.PointerEvent<SVGSVGElement>) => {
     if (draggingIdx !== null) {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      const finalPts = pendingPointsRef.current;
+      pendingPointsRef.current = null;
+      if (finalPts) onChangeChannel(channel, finalPts);
       try {
         e.currentTarget.releasePointerCapture(e.pointerId);
       } catch {
         // ignore release error
       }
       setDraggingIdx(null);
+      notifyDrag?.(false);
     }
   };
 
@@ -283,6 +309,8 @@ export function CurveEditor({
           onPointerDown={handlePointerDownSvg}
           onPointerMove={handlePointerMoveSvg}
           onPointerUp={handlePointerUpSvg}
+          onPointerCancel={handlePointerUpSvg}
+          onLostPointerCapture={handlePointerUpSvg}
           onKeyDown={(e) => {
             if (
               (e.key === "Delete" || e.key === "Backspace") &&

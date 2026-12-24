@@ -77,6 +77,7 @@ import { InspectorPanel } from "./InspectorPanel";
 import { ExportModal } from "./ExportModal";
 import { SyncModal } from "./SyncModal";
 import { ToastStack } from "./Toast";
+import { StudioInteractionContext } from "./PrecisionSlider";
 
 export function StudioEditor() {
   const [project, setProject] = useState<StudioProject | null>(null);
@@ -87,6 +88,7 @@ export function StudioEditor() {
   const [histogram, setHistogram] = useState<HistogramData | null>(null);
   const [brush, setBrush] = useState<BrushToolState>(DEFAULT_BRUSH);
   const [segmentingZone, setSegmentingZone] = useState<ZoneId | null>(null);
+  const [isInteracting, setIsInteracting] = useState(false);
   const [saveStatus, setSaveStatus] = useState<"saved" | "saving" | "warning" | "idle">("idle");
   const [exportOpen, setExportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -151,9 +153,9 @@ export function StudioEditor() {
     };
   }, []);
 
-  // Debounced autosave to localStorage
+  // Debounced autosave to localStorage (paused during active drags to prevent stutter)
   useEffect(() => {
-    if (!project || booting) return;
+    if (!project || booting || isInteracting) return;
     const timer = window.setTimeout(() => {
       const res = saveProjectToLocalStorage(project);
       if (res.ok) {
@@ -165,7 +167,7 @@ export function StudioEditor() {
       }
     }, 550);
     return () => window.clearTimeout(timer);
-  }, [project, booting]);
+  }, [project, booting, isInteracting]);
 
   const activePhoto = useMemo(
     () =>
@@ -1381,6 +1383,7 @@ export function StudioEditor() {
       />
 
       {/* Main 3-column Studio Workspace */}
+      <StudioInteractionContext.Provider value={setIsInteracting}>
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <LayerStackPanel
           layers={activePhoto?.layers ?? []}
@@ -1410,6 +1413,7 @@ export function StudioEditor() {
             brush={brush}
             splitPosition={splitPosition}
             hasMaskOverlay={Boolean(selectedLayer?.mask.overlayVisible)}
+            isInteracting={isInteracting}
             onSplitChange={setSplitPosition}
             onToggleActiveMaskOverlay={handleToggleActiveMaskOverlay}
             onHistogramUpdate={setHistogram}
@@ -1463,6 +1467,7 @@ export function StudioEditor() {
           onSplitSkinLayers={handleSplitSkinLayers}
         />
       </div>
+      </StudioInteractionContext.Provider>
 
       <ExportModal
         open={exportOpen}

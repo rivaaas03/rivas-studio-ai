@@ -1,8 +1,13 @@
 "use client";
 
-import React from "react";
+import React, { createContext, useContext, useEffect, useRef } from "react";
 import { RotateCcw } from "lucide-react";
 import { formatSigned } from "@/lib/utils";
+
+/** Optional context allowing any PrecisionSlider inside StudioEditor to trigger fast proxy drag mode. */
+export const StudioInteractionContext = createContext<((dragging: boolean) => void) | null>(
+  null
+);
 
 interface PrecisionSliderProps {
   id?: string;
@@ -20,6 +25,7 @@ interface PrecisionSliderProps {
   trackGradient?: string;
   onChange: (value: number) => void;
   onCommit?: (value: number) => void;
+  onDragStateChange?: (dragging: boolean) => void;
 }
 
 export function PrecisionSlider({
@@ -38,7 +44,48 @@ export function PrecisionSlider({
   trackGradient,
   onChange,
   onCommit,
+  onDragStateChange,
 }: PrecisionSliderProps) {
+  const ctxNotify = useContext(StudioInteractionContext);
+  const notifyDrag = onDragStateChange ?? ctxNotify;
+  const rafRef = useRef<number | null>(null);
+  const pendingRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+      }
+    };
+  }, []);
+
+  const scheduleChange = (next: number) => {
+    pendingRef.current = next;
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+    }
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      const val = pendingRef.current;
+      pendingRef.current = null;
+      if (val !== null) onChange(val);
+    });
+  };
+
+  const endDrag = (finalValue?: number) => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    const val = pendingRef.current ?? finalValue;
+    pendingRef.current = null;
+    if (val !== undefined) {
+      onChange(val);
+      onCommit?.(val);
+    }
+    notifyDrag?.(false);
+  };
+
   const range = max - min || 1;
   const pct = ((value - min) / range) * 100;
   const zeroPct = ((0 - min) / range) * 100;
@@ -58,11 +105,15 @@ export function PrecisionSlider({
           htmlFor={id}
           onDoubleClick={() => {
             if (isModified) {
+              if (rafRef.current !== null) {
+                window.cancelAnimationFrame(rafRef.current);
+                rafRef.current = null;
+              }
+              pendingRef.current = null;
               onChange(defaultValue);
               onCommit?.(defaultValue);
             }
           }}
-          title="Doble clic para restablecer"
           className="cursor-default text-[11.5px] font-normal tracking-[-0.005em] text-[#a1a1aa] transition-colors group-hover:text-[#f4f4f5]"
         >
           {label}
@@ -72,6 +123,11 @@ export function PrecisionSlider({
             <button
               type="button"
               onClick={() => {
+                if (rafRef.current !== null) {
+                  window.cancelAnimationFrame(rafRef.current);
+                  rafRef.current = null;
+                }
+                pendingRef.current = null;
                 onChange(defaultValue);
                 onCommit?.(defaultValue);
               }}
@@ -125,12 +181,20 @@ export function PrecisionSlider({
           max={max}
           step={step}
           value={value}
-          onChange={(e) => onChange(parseFloat(e.target.value))}
-          onMouseUp={(e) => onCommit?.(parseFloat((e.target as HTMLInputElement).value))}
-          onTouchEnd={(e) => onCommit?.(parseFloat((e.target as HTMLInputElement).value))}
+          onPointerDown={() => notifyDrag?.(true)}
+          onPointerUp={(e) => endDrag(parseFloat((e.target as HTMLInputElement).value))}
+          onPointerCancel={() => endDrag()}
+          onTouchEnd={(e) => endDrag(parseFloat((e.target as HTMLInputElement).value))}
+          onChange={(e) => scheduleChange(parseFloat(e.target.value))}
           onDoubleClick={() => {
+            if (rafRef.current !== null) {
+              window.cancelAnimationFrame(rafRef.current);
+              rafRef.current = null;
+            }
+            pendingRef.current = null;
             onChange(defaultValue);
             onCommit?.(defaultValue);
+            notifyDrag?.(false);
           }}
           className="c1-range relative z-10"
         />

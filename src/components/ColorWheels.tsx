@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import {
   ColorWheelId,
@@ -14,15 +14,37 @@ interface ColorWheelsProps {
   wheels: ColorWheelsParams;
   onChangeWheel: (id: ColorWheelId, next: ColorWheelValue) => void;
   onResetAll: () => void;
+  onDragStateChange?: (dragging: boolean) => void;
 }
 
-const WHEEL_META: { id: ColorWheelId; label: string; short: string }[] = [
-  { id: "shadows", label: "Sombras", short: "LIFT" },
-  { id: "midtones", label: "Medios", short: "GAMMA" },
-  { id: "highlights", label: "Altas", short: "GAIN" },
+const WHEEL_META: { id: ColorWheelId; label: string }[] = [
+  { id: "shadows", label: "Sombras" },
+  { id: "midtones", label: "Medios" },
+  { id: "highlights", label: "Altas" },
 ];
 
+const ZERO_WHEEL: ColorWheelValue = { x: 0, y: 0, luminance: 0 };
 const WHEEL_PX = 86;
+
+/**
+ * Guarantees a wheel value always sits inside the unit disk (r <= 1)
+ * with finite numbers and luminance in [-100, 100].
+ */
+function sanitizeWheel(v?: Partial<ColorWheelValue>): ColorWheelValue {
+  const rx = typeof v?.x === "number" && Number.isFinite(v.x) ? v.x : 0;
+  const ry = typeof v?.y === "number" && Number.isFinite(v.y) ? v.y : 0;
+  const mag = Math.hypot(rx, ry);
+  const scale = mag > 1 ? 1 / mag : 1;
+  const lum =
+    typeof v?.luminance === "number" && Number.isFinite(v.luminance)
+      ? clamp(v.luminance, -100, 100)
+      : 0;
+  return {
+    x: Number((rx * scale).toFixed(4)),
+    y: Number((ry * scale).toFixed(4)),
+    luminance: lum,
+  };
+}
 
 function ColorWheelControl({
   id,
@@ -30,18 +52,63 @@ function ColorWheelControl({
   value,
   onChange,
   onReset,
+  onDragStateChange,
 }: {
   id: ColorWheelId;
   label: string;
   value: ColorWheelValue;
   onChange: (next: ColorWheelValue) => void;
   onReset: () => void;
+  onDragStateChange?: (dragging: boolean) => void;
 }) {
+  const safeValue = sanitizeWheel(value);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const [dragging, setDragging] = useState(false);
 
-  // Draw matte Capture One / DaVinci Resolve chromatic wheel once
+  // Refs for jitter-free 60 fps pointer capture + rAF coalescing (no stale closures)
+  const draggingRef = useRef(false);
+  const pointerIdRef = useRef<number | null>(null);
+  const latestValueRef = useRef<ColorWheelValue>(safeValue);
+  const pendingValueRef = useRef<ColorWheelValue | null>(null);
+  const rafIdRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!draggingRef.current) {
+      latestValueRef.current = safeValue;
+    }
+  }, [safeValue]);
+
+  const cancelPendingRaf = useCallback(() => {
+    if (rafIdRef.current !== null) {
+      window.cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+    pendingValueRef.current = null;
+  }, []);
+
+  useEffect(() => cancelPendingRaf, [cancelPendingRaf]);
+
+  const scheduleUpdate = useCallback(
+    (next: ColorWheelValue) => {
+      latestValueRef.current = next;
+      pendingValueRef.current = next;
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current);
+      }
+      rafIdRef.current = window.requestAnimationFrame(() => {
+        rafIdRef.current = null;
+        const val = pendingValueRef.current;
+        pendingValueRef.current = null;
+        if (val) {
+          onChange(val);
+        }
+      });
+    },
+    [onChange]
+  );
+
+  // Draw matte Capture One / DaVinci Resolve chromatic disk once
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -68,12 +135,11 @@ function ColorWheelControl({
           continue;
         }
 
-        // Smooth edge anti-aliasing on outer circumference
         const alpha = dist > 0.96 ? clamp((1 - dist) / 0.04, 0, 1) : 1;
         const hue = wheelCoordsToHueDeg(dx, dy);
         const [ur, ug, ub] = hueDegToUnitRgb(hue);
 
-        // Industrial low-glare base (#1a1a1d) fading softly into muted chroma toward rim
+        // Muted matte disk center (#18181b) fading smoothly to chromatic rim
         const chromaMix = Math.pow(dist, 1.35) * 0.52;
         const rimBoost = dist > 0.87 ? ((dist - 0.87) / 0.13) * 0.28 : 0;
         const sat = clamp(chromaMix + rimBoost, 0, 0.78);
@@ -89,82 +155,145 @@ function ColorWheelControl({
     ctx.putImageData(img, 0, 0);
   }, []);
 
-  const updateFromPointer = (clientX: number, clientY: number, shiftKey: boolean) => {
+  const computeUnitCoords = (clientX: number, clientY: number, shiftKey: boolean) => {
     const el = surfaceRef.current;
-    if (!el) return;
+    if (!el) return null;
     const rect = el.getBoundingClientRect();
+    const radius = Math.min(rect.width, rect.height) / 2;
+    if (radius <= 0) return null;
+
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
-    const radius = rect.width / 2 - 4;
-    if (radius <= 0) return;
-
     let nx = (clientX - cx) / radius;
     let ny = (clientY - cy) / radius;
+
     if (shiftKey) {
-      // Fine-grain damping when holding Shift
-      nx = value.x + (nx - value.x) * 0.25;
-      ny = value.y + (ny - value.y) * 0.25;
+      const prev = latestValueRef.current;
+      nx = prev.x + (nx - prev.x) * 0.25;
+      ny = prev.y + (ny - prev.y) * 0.25;
     }
 
+    // Strict unit-disk clamp (r <= 1)
     const mag = Math.hypot(nx, ny);
     if (mag > 1) {
       nx /= mag;
       ny /= mag;
     }
-    onChange({
-      ...value,
+    return {
       x: Number(nx.toFixed(4)),
       y: Number(ny.toFixed(4)),
-    });
+    };
   };
+
+  const resetExact = useCallback(() => {
+    cancelPendingRaf();
+    draggingRef.current = false;
+    pointerIdRef.current = null;
+    setDragging(false);
+    latestValueRef.current = { ...ZERO_WHEEL };
+    onReset();
+    onDragStateChange?.(false);
+  }, [cancelPendingRaf, onDragStateChange, onReset]);
+
+  const finishDrag = useCallback(
+    (el: HTMLDivElement | null, pointerId: number | null) => {
+      if (!draggingRef.current) return;
+      draggingRef.current = false;
+      pointerIdRef.current = null;
+      setDragging(false);
+
+      if (el && pointerId !== null) {
+        try {
+          if (el.hasPointerCapture(pointerId)) {
+            el.releasePointerCapture(pointerId);
+          }
+        } catch {
+          // ignore pointer capture release errors
+        }
+      }
+
+      // Flush final queued frame immediately before signaling drag end
+      const finalVal = pendingValueRef.current;
+      cancelPendingRaf();
+      if (finalVal) {
+        onChange(finalVal);
+      }
+      onDragStateChange?.(false);
+    },
+    [cancelPendingRaf, onChange, onDragStateChange]
+  );
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    // Double-click directly resets to (0, 0, 0) without jumping to click coordinates
+    if (e.detail >= 2) {
+      e.preventDefault();
+      resetExact();
+      return;
+    }
+
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore environments without pointer capture support
+    }
+    pointerIdRef.current = e.pointerId;
+    draggingRef.current = true;
     setDragging(true);
-    updateFromPointer(e.clientX, e.clientY, e.shiftKey);
+    onDragStateChange?.(true);
+
+    const coords = computeUnitCoords(e.clientX, e.clientY, e.shiftKey);
+    if (coords) {
+      scheduleUpdate({
+        ...latestValueRef.current,
+        x: coords.x,
+        y: coords.y,
+      });
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragging) return;
-    updateFromPointer(e.clientX, e.clientY, e.shiftKey);
-  };
-
-  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragging) return;
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      // ignore pointer release errors
+    if (!draggingRef.current || pointerIdRef.current !== e.pointerId) return;
+    const coords = computeUnitCoords(e.clientX, e.clientY, e.shiftKey);
+    if (coords) {
+      scheduleUpdate({
+        ...latestValueRef.current,
+        x: coords.x,
+        y: coords.y,
+      });
     }
-    setDragging(false);
   };
 
-  const mag = clamp(Math.hypot(value.x, value.y), 0, 1);
-  const hueDeg = mag > 0.01 ? wheelCoordsToHueDeg(value.x, value.y) : 0;
+  const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (pointerIdRef.current !== null && pointerIdRef.current !== e.pointerId) return;
+    finishDrag(e.currentTarget, e.pointerId);
+  };
+
+  const mag = clamp(Math.hypot(safeValue.x, safeValue.y), 0, 1);
+  const hueDeg = mag > 0.01 ? wheelCoordsToHueDeg(safeValue.x, safeValue.y) : 0;
   const [pr, pg, pb] = hueDegToUnitRgb(hueDeg);
   const puckColor =
     mag > 0.03
       ? `rgb(${Math.round(pr * 235)}, ${Math.round(pg * 235)}, ${Math.round(pb * 235)})`
-      : "#efece6";
+      : "#f4f4f5";
 
-  const isDirty = mag > 0.004 || Math.abs(value.luminance) > 0.1;
-  const lumPct = ((value.luminance + 100) / 200) * 100;
+  const isDirty = mag > 0.004 || Math.abs(safeValue.luminance) > 0.1;
+  const lumPct = ((safeValue.luminance + 100) / 200) * 100;
   const lumFillLeft = Math.min(50, lumPct);
   const lumFillWidth = Math.abs(lumPct - 50);
 
-  // Normalized puck SVG coordinates inside 0..100 box (46 max radius so ring stays inside border)
-  const puckX = 50 + value.x * 43;
-  const puckY = 50 + value.y * 43;
+  // Normalized puck SVG coordinates inside 0..100 box (43 max radius so ring stays inside border)
+  const puckX = 50 + safeValue.x * 43;
+  const puckY = 50 + safeValue.y * 43;
 
   return (
     <div className="flex flex-col items-center">
-      {/* Header label */}
+      {/* Label + numeric magnitude */}
       <div className="mb-1.5 flex w-full items-center justify-between px-0.5">
         <button
           type="button"
-          onDoubleClick={onReset}
-          title={`Doble clic para restablecer ${label}`}
+          onDoubleClick={resetExact}
           className={`text-[11px] font-normal tracking-[-0.005em] transition-colors ${
             isDirty ? "text-[#f4f4f5]" : "text-[#a1a1aa]"
           }`}
@@ -180,46 +309,47 @@ function ColorWheelControl({
         </span>
       </div>
 
-      {/* Circular Interactive Wheel */}
+      {/* Circular Interactive Disk (no native title tooltip covering the puck) */}
       <div
         ref={surfaceRef}
         id={`color-wheel-${id}`}
         role="slider"
         tabIndex={0}
-        aria-label={`Rueda de color ${label}`}
+        aria-label={`Rueda de color ${label}. Arrastra para matizar, Shift para ajuste fino, doble clic o Supr para restablecer.`}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(mag * 100)}
         aria-valuetext={`${Math.round(mag * 100)}% ${Math.round(hueDeg)}°`}
-        title="Arrastra para matizar · Shift fino · Doble clic resetea"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onDoubleClick={onReset}
+        onPointerUp={handlePointerEnd}
+        onPointerCancel={handlePointerEnd}
+        onLostPointerCapture={() => finishDrag(surfaceRef.current, pointerIdRef.current)}
+        onDoubleClick={resetExact}
         onKeyDown={(e) => {
           const step = e.shiftKey ? 0.02 : 0.06;
           if (e.key === "ArrowLeft") {
             e.preventDefault();
-            onChange({ ...value, x: clamp(value.x - step, -1, 1) });
+            onChange(sanitizeWheel({ ...safeValue, x: safeValue.x - step }));
           } else if (e.key === "ArrowRight") {
             e.preventDefault();
-            onChange({ ...value, x: clamp(value.x + step, -1, 1) });
+            onChange(sanitizeWheel({ ...safeValue, x: safeValue.x + step }));
           } else if (e.key === "ArrowUp") {
             e.preventDefault();
-            onChange({ ...value, y: clamp(value.y - step, -1, 1) });
+            onChange(sanitizeWheel({ ...safeValue, y: safeValue.y - step }));
           } else if (e.key === "ArrowDown") {
             e.preventDefault();
-            onChange({ ...value, y: clamp(value.y + step, -1, 1) });
+            onChange(sanitizeWheel({ ...safeValue, y: safeValue.y + step }));
           } else if (e.key === "Backspace" || e.key === "Delete") {
             e.preventDefault();
-            onReset();
+            resetExact();
           }
         }}
-        className="relative aspect-square w-full max-w-[86px] touch-none cursor-crosshair rounded-full border border-white/[0.1] bg-[#18181b] outline-none transition-colors hover:border-white/[0.2] focus-visible:border-[#fc5f2b]"
+        className="relative aspect-square w-full max-w-[86px] touch-none cursor-crosshair select-none rounded-full border border-white/[0.1] bg-[#18181b] outline-none transition-colors hover:border-white/[0.2] focus-visible:border-[#fc5f2b]"
       >
         <canvas
           ref={canvasRef}
-          className="block h-full w-full rounded-full"
+          className="pointer-events-none block h-full w-full rounded-full"
         />
 
         {/* Hairline reticle + center tether + precision puck */}
@@ -227,7 +357,6 @@ function ColorWheelControl({
           viewBox="0 0 100 100"
           className="pointer-events-none absolute inset-0 h-full w-full"
         >
-          {/* Subtle inner guide ring */}
           <circle
             cx={50}
             cy={50}
@@ -236,13 +365,10 @@ function ColorWheelControl({
             stroke="rgba(255,255,255,0.08)"
             strokeWidth={0.75}
           />
-          {/* Crosshair ticks */}
           <line x1={50} y1={6} x2={50} y2={94} stroke="rgba(255,255,255,0.08)" strokeWidth={0.7} />
           <line x1={6} y1={50} x2={94} y2={50} stroke="rgba(255,255,255,0.08)" strokeWidth={0.7} />
-          {/* Center anchor dot */}
           <circle cx={50} cy={50} r={1.2} fill="rgba(255,255,255,0.32)" />
 
-          {/* Vector line from center to puck */}
           {mag > 0.01 && (
             <line
               x1={50}
@@ -254,7 +380,6 @@ function ColorWheelControl({
             />
           )}
 
-          {/* Crisp minimalist puck */}
           <circle
             cx={puckX}
             cy={puckY}
@@ -270,18 +395,22 @@ function ColorWheelControl({
       <div className="mt-2 w-full px-0.5">
         <div className="mb-0.5 flex items-center justify-between">
           <span
-            onDoubleClick={() => onChange({ ...value, luminance: 0 })}
-            title="Doble clic para restablecer luminancia"
+            onDoubleClick={() => {
+              cancelPendingRaf();
+              const next = { ...latestValueRef.current, luminance: 0 };
+              latestValueRef.current = next;
+              onChange(next);
+            }}
             className="cursor-default text-[10.5px] tracking-[-0.005em] text-[#71717a]"
           >
             Lum
           </span>
           <span
             className={`font-mono text-[11px] font-normal tracking-[-0.006em] tabular-nums ${
-              Math.abs(value.luminance) > 0.1 ? "text-[#fc5f2b]" : "text-[#52525b]"
+              Math.abs(safeValue.luminance) > 0.1 ? "text-[#fc5f2b]" : "text-[#52525b]"
             }`}
           >
-            {formatSigned(value.luminance, 0)}
+            {formatSigned(safeValue.luminance, 0)}
           </span>
         </div>
         <div className="relative flex h-3.5 items-center">
@@ -291,7 +420,7 @@ function ColorWheelControl({
             style={{
               left: `${lumFillLeft}%`,
               width: `${lumFillWidth}%`,
-              backgroundColor: Math.abs(value.luminance) > 0.1 ? "#fc5f2b" : "#52525b",
+              backgroundColor: Math.abs(safeValue.luminance) > 0.1 ? "#fc5f2b" : "#52525b",
             }}
           />
           <div
@@ -304,12 +433,35 @@ function ColorWheelControl({
             min={-100}
             max={100}
             step={1}
-            value={value.luminance}
+            value={safeValue.luminance}
             aria-label={`Luminancia de ${label}`}
-            onChange={(e) =>
-              onChange({ ...value, luminance: parseFloat(e.target.value) })
-            }
-            onDoubleClick={() => onChange({ ...value, luminance: 0 })}
+            onPointerDown={() => onDragStateChange?.(true)}
+            onPointerUp={() => {
+              const finalVal = pendingValueRef.current;
+              cancelPendingRaf();
+              if (finalVal) {
+                onChange(finalVal);
+              }
+              onDragStateChange?.(false);
+            }}
+            onPointerCancel={() => {
+              const finalVal = pendingValueRef.current;
+              cancelPendingRaf();
+              if (finalVal) {
+                onChange(finalVal);
+              }
+              onDragStateChange?.(false);
+            }}
+            onChange={(e) => {
+              const lum = parseFloat(e.target.value);
+              scheduleUpdate({ ...latestValueRef.current, luminance: lum });
+            }}
+            onDoubleClick={() => {
+              cancelPendingRaf();
+              const next = { ...latestValueRef.current, luminance: 0 };
+              latestValueRef.current = next;
+              onChange(next);
+            }}
             className="c1-range relative z-10"
           />
         </div>
@@ -322,29 +474,34 @@ export function ColorWheels({
   wheels,
   onChangeWheel,
   onResetAll,
+  onDragStateChange,
 }: ColorWheelsProps) {
   const anyDirty = WHEEL_META.some(({ id }) => {
-    const w = wheels[id];
+    const w = sanitizeWheel(wheels?.[id]);
     return Math.hypot(w.x, w.y) > 0.004 || Math.abs(w.luminance) > 0.1;
   });
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2">
       <div className="grid grid-cols-3 gap-2">
         {WHEEL_META.map((meta) => (
           <ColorWheelControl
             key={meta.id}
             id={meta.id}
             label={meta.label}
-            value={wheels[meta.id]}
+            value={wheels?.[meta.id] ?? ZERO_WHEEL}
             onChange={(next) => onChangeWheel(meta.id, next)}
-            onReset={() => onChangeWheel(meta.id, { x: 0, y: 0, luminance: 0 })}
+            onReset={() => onChangeWheel(meta.id, { ...ZERO_WHEEL })}
+            onDragStateChange={onDragStateChange}
           />
         ))}
       </div>
 
-      {anyDirty && (
-        <div className="flex justify-end border-t border-white/[0.08] pt-1.5">
+      <div className="flex items-center justify-between border-t border-white/[0.06] pt-1.5">
+        <span className="font-mono text-[10px] tracking-[-0.006em] text-[#52525b]">
+          Doble clic resetea
+        </span>
+        {anyDirty && (
           <button
             type="button"
             id="btn-reset-color-wheels"
@@ -352,10 +509,10 @@ export function ColorWheels({
             className="inline-flex items-center gap-1 rounded-[7.5px] px-2 py-0.5 text-[10.5px] tracking-[-0.005em] text-[#a1a1aa] transition-colors hover:bg-white/[0.06] hover:text-[#fc5f2b]"
           >
             <RotateCcw className="h-2.5 w-2.5" />
-            <span>Resetear ruedas</span>
+            <span>Reset</span>
           </button>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

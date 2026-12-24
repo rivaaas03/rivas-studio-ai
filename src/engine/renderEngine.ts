@@ -242,6 +242,25 @@ function applyCurvesToPixels(data: Uint8ClampedArray, curves: CurvesParams): voi
   }
 }
 
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Applies a delta with gentle asymptotic toe/shoulder compression so deep
+ * shadows and bright highlights roll off smoothly without hard clipping.
+ */
+function applySoftDelta(channel: number, delta: number): number {
+  if (delta > 0) {
+    return channel + delta * (1 - channel * 0.85);
+  }
+  if (delta < 0) {
+    return channel + delta * (0.15 + channel * 0.85);
+  }
+  return channel;
+}
+
 // ------------------------------------------------------------------
 // 2b. 3-Way Color Balance Wheels (Shadows / Midtones / Highlights)
 // ------------------------------------------------------------------
@@ -262,7 +281,7 @@ function applyColorWheelsToPixels(
   const hasHi = Math.abs(hiR) + Math.abs(hiG) + Math.abs(hiB) + Math.abs(hiLum) > 0.0005;
   if (!hasSh && !hasMid && !hasHi) return;
 
-  const chromaStrength = 0.26;
+  const chromaStrength = 0.28;
 
   for (let i = 0; i < data.length; i += 4) {
     let r = data[i] / 255;
@@ -271,28 +290,38 @@ function applyColorWheelsToPixels(
 
     const luma = clamp(0.2126 * r + 0.7152 * g + 0.0722 * b, 0, 1);
 
+    let dR = 0;
+    let dG = 0;
+    let dB = 0;
+
     if (hasSh) {
-      const wSh = Math.pow(clamp(1 - luma * 1.15, 0, 1), 1.75);
-      // Soft lift in shadows while slightly guarding pure digital black
-      r += (shR * chromaStrength + shLum) * wSh;
-      g += (shG * chromaStrength + shLum) * wSh;
-      b += (shB * chromaStrength + shLum) * wSh;
+      // C1 smooth shadow weight: 1.0 at black, easing seamlessly to 0.0 at 0.58 luma
+      const wSh = 1 - smoothstep(0.0, 0.58, luma);
+      dR += (shR * chromaStrength + shLum) * wSh;
+      dG += (shG * chromaStrength + shLum) * wSh;
+      dB += (shB * chromaStrength + shLum) * wSh;
     }
 
     if (hasMid) {
-      const wMid = Math.max(0, 4 * luma * (1 - luma));
-      r += (midR * chromaStrength + midLum) * wMid;
-      g += (midG * chromaStrength + midLum) * wMid;
-      b += (midB * chromaStrength + midLum) * wMid;
+      // Raised-sine bell: 0.0 at black/white, silky peak 1.0 at mid-grey 0.5
+      const s = Math.sin(luma * Math.PI);
+      const wMid = s * s;
+      dR += (midR * chromaStrength + midLum) * wMid;
+      dG += (midG * chromaStrength + midLum) * wMid;
+      dB += (midB * chromaStrength + midLum) * wMid;
     }
 
     if (hasHi) {
-      const wHi = Math.pow(clamp((luma - 0.12) / 0.88, 0, 1), 1.65);
-      // Gentle gain roll-off so highlights stay silky
-      r += (hiR * chromaStrength + hiLum) * wHi;
-      g += (hiG * chromaStrength + hiLum) * wHi;
-      b += (hiB * chromaStrength + hiLum) * wHi;
+      // C1 smooth highlight weight: 0.0 below 0.42, easing seamlessly to 1.0 at white
+      const wHi = smoothstep(0.42, 1.0, luma);
+      dR += (hiR * chromaStrength + hiLum) * wHi;
+      dG += (hiG * chromaStrength + hiLum) * wHi;
+      dB += (hiB * chromaStrength + hiLum) * wHi;
     }
+
+    r = applySoftDelta(r, dR);
+    g = applySoftDelta(g, dG);
+    b = applySoftDelta(b, dB);
 
     data[i] = clamp(Math.round(r * 255), 0, 255);
     data[i + 1] = clamp(Math.round(g * 255), 0, 255);
@@ -963,6 +992,19 @@ export interface RenderResultOptions {
   bypassAllLayers?: boolean;
 }
 
+let sharedWorkCanvas: HTMLCanvasElement | null = null;
+
+function getSharedWorkCanvas(width: number, height: number): HTMLCanvasElement {
+  if (!sharedWorkCanvas) {
+    sharedWorkCanvas = document.createElement("canvas");
+  }
+  if (sharedWorkCanvas.width !== width || sharedWorkCanvas.height !== height) {
+    sharedWorkCanvas.width = width;
+    sharedWorkCanvas.height = height;
+  }
+  return sharedWorkCanvas;
+}
+
 /**
  * Renders a photo non-destructively by compositing its ordered layer stack
  * bottom-to-top onto `outputCanvas`.
@@ -997,9 +1039,7 @@ export async function renderPhotoToCanvas(
   let layersApplied = 0;
 
   if (!options?.bypassAllLayers) {
-    const workCanvas = document.createElement("canvas");
-    workCanvas.width = targetW;
-    workCanvas.height = targetH;
+    const workCanvas = getSharedWorkCanvas(targetW, targetH);
     const workCtx = workCanvas.getContext("2d", { willReadFrequently: true });
 
     for (const layer of photo.layers) {
