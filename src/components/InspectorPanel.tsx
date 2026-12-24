@@ -739,6 +739,7 @@ export function InspectorPanel({
                     return (
                       p.smoothing > 0 ||
                       p.evenTone > 0 ||
+                      Math.abs(p.localTemp ?? 0) > 0 ||
                       p.shineControl > 0 ||
                       (p.blemishCleanup ?? 0) > 0
                     );
@@ -796,55 +797,118 @@ export function InspectorPanel({
                     </div>
 
                     {isExpanded && (
-                      <div className="space-y-2 border-t border-[#222228] bg-[#131317] px-2.5 py-2">
+                      <div className="space-y-2.5 border-t border-[#222228] bg-[#131317] px-2.5 py-2.5">
                         {zone === "skin" && (
                           <>
-                            <PrecisionSlider
-                              id="zone-skin-blemish"
-                              label="Limpieza (imperfecciones)"
-                              value={(params as ZoneParamsMap["skin"]).blemishCleanup ?? 0}
-                              min={0}
-                              max={100}
-                              suffix="%"
-                              onChange={(v) =>
-                                onUpdateZoneParams("skin", { blemishCleanup: v })
-                              }
-                            />
-                            <PrecisionSlider
-                              id="zone-skin-shine"
-                              label="Limpieza (brillos locales)"
-                              value={(params as ZoneParamsMap["skin"]).shineControl}
-                              min={0}
-                              max={100}
-                              suffix="%"
-                              onChange={(v) =>
-                                onUpdateZoneParams("skin", { shineControl: v })
-                              }
-                            />
-                            <PrecisionSlider
-                              id="zone-skin-smooth"
-                              label="Suavidad (frecuencias)"
-                              value={(params as ZoneParamsMap["skin"]).smoothing}
-                              min={0}
-                              max={100}
-                              suffix="%"
-                              onChange={(v) => onUpdateZoneParams("skin", { smoothing: v })}
-                            />
-                            <PrecisionSlider
-                              id="zone-skin-even"
-                              label="Matizador entre tonos"
-                              value={(params as ZoneParamsMap["skin"]).evenTone}
-                              min={0}
-                              max={100}
-                              suffix="%"
-                              onChange={(v) => onUpdateZoneParams("skin", { evenTone: v })}
-                            />
+                            {/* 1. Limpieza */}
+                            <div className="space-y-1.5">
+                              <p className="text-[9.5px] font-semibold tracking-[0.06em] text-[#8e8b84] uppercase">
+                                1 · Limpieza
+                              </p>
+                              <PrecisionSlider
+                                id="zone-skin-blemish"
+                                label="Micro-imperfecciones"
+                                value={(params as ZoneParamsMap["skin"]).blemishCleanup ?? 0}
+                                min={0}
+                                max={100}
+                                suffix="%"
+                                onChange={(v) =>
+                                  onUpdateZoneParams("skin", { blemishCleanup: v })
+                                }
+                              />
+                              <PrecisionSlider
+                                id="zone-skin-shine"
+                                label="Brillos locales"
+                                value={(params as ZoneParamsMap["skin"]).shineControl}
+                                min={0}
+                                max={100}
+                                suffix="%"
+                                onChange={(v) =>
+                                  onUpdateZoneParams("skin", { shineControl: v })
+                                }
+                              />
+                            </div>
+
+                            {/* 2. Suavidad (Separación de frecuencias real) */}
+                            <div className="space-y-1.5 border-t border-[#222228] pt-2">
+                              <p className="text-[9.5px] font-semibold tracking-[0.06em] text-[#8e8b84] uppercase">
+                                2 · Suavidad (Frecuencias)
+                              </p>
+                              <PrecisionSlider
+                                id="zone-skin-smooth"
+                                label="Suavidad"
+                                value={(params as ZoneParamsMap["skin"]).smoothing}
+                                min={0}
+                                max={100}
+                                suffix="%"
+                                onChange={(v) =>
+                                  onUpdateZoneParams("skin", { smoothing: v })
+                                }
+                              />
+                              <PrecisionSlider
+                                id="zone-skin-texture"
+                                label="Preservar Textura"
+                                value={(params as ZoneParamsMap["skin"]).texturePreserve ?? 75}
+                                min={0}
+                                max={100}
+                                defaultValue={75}
+                                suffix="%"
+                                onChange={(v) =>
+                                  onUpdateZoneParams("skin", { texturePreserve: v })
+                                }
+                              />
+                            </div>
+
+                            {/* 3. Matizador entre tonos */}
+                            <div className="space-y-1.5 border-t border-[#222228] pt-2">
+                              <p className="text-[9.5px] font-semibold tracking-[0.06em] text-[#8e8b84] uppercase">
+                                3 · Matizador entre tonos
+                              </p>
+                              <PrecisionSlider
+                                id="zone-skin-even"
+                                label="Igualado de Tono"
+                                value={(params as ZoneParamsMap["skin"]).evenTone}
+                                min={0}
+                                max={100}
+                                suffix="%"
+                                onChange={(v) =>
+                                  onUpdateZoneParams("skin", { evenTone: v })
+                                }
+                              />
+                              <PrecisionSlider
+                                id="zone-skin-local-temp"
+                                label="Temperatura Local"
+                                value={(params as ZoneParamsMap["skin"]).localTemp ?? 0}
+                                min={-100}
+                                max={100}
+                                defaultValue={0}
+                                bipolar
+                                signed
+                                trackGradient="linear-gradient(90deg, #4b7bb8 0%, #3c3934 50%, #c88d4b 100%)"
+                                onChange={(v) =>
+                                  onUpdateZoneParams("skin", { localTemp: v })
+                                }
+                              />
+                              <PrecisionSlider
+                                id="zone-skin-mat-opacity"
+                                label="Opacidad"
+                                value={(params as ZoneParamsMap["skin"]).skinToneOpacity ?? 100}
+                                min={0}
+                                max={100}
+                                defaultValue={100}
+                                suffix="%"
+                                onChange={(v) =>
+                                  onUpdateZoneParams("skin", { skinToneOpacity: v })
+                                }
+                              />
+                            </div>
+
                             <button
                               type="button"
                               id="btn-split-skin-layers"
                               onClick={onSplitSkinLayers}
                               title="Crea 3 capas separadas en el stack: Limpieza, Suavidad (HF/LF) y Matizador"
-                              className="flex w-full items-center justify-center gap-1.5 rounded border border-[#272521] bg-[#1b1b1f] py-1 text-[10px] font-medium text-[#d4d4dc] transition-colors hover:border-[#c6a87c]/60 hover:text-[#d6be99]"
+                              className="flex w-full items-center justify-center gap-1.5 rounded border border-[#272521] bg-[#1b1b1f] py-1.5 text-[10px] font-medium text-[#d4d4dc] transition-colors hover:border-[#c6a87c]/60 hover:text-[#d6be99]"
                             >
                               <Layers className="h-3 w-3 text-[#c6a87c]" />
                               <span>Separar piel en 3 capas</span>

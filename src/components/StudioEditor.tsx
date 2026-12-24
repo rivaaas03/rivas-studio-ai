@@ -864,7 +864,15 @@ export function StudioEditor() {
       name: "Piel — Limpieza",
       mask: { ...baseMask, overlayVisible: false, revision: baseMask.revision + 1 },
       zoneParams: {
-        skin: { blemishCleanup: 42, shineControl: 30, smoothing: 0, evenTone: 0 },
+        skin: {
+          blemishCleanup: 44,
+          shineControl: 32,
+          smoothing: 0,
+          texturePreserve: 80,
+          evenTone: 0,
+          localTemp: 0,
+          skinToneOpacity: 100,
+        },
       },
       opacity: 90,
     });
@@ -873,18 +881,34 @@ export function StudioEditor() {
       name: "Piel — Suavidad (HF/LF)",
       mask: { ...baseMask, overlayVisible: false, revision: baseMask.revision + 2 },
       zoneParams: {
-        skin: { blemishCleanup: 0, shineControl: 0, smoothing: 38, evenTone: 0 },
+        skin: {
+          blemishCleanup: 0,
+          shineControl: 0,
+          smoothing: 42,
+          texturePreserve: 76,
+          evenTone: 0,
+          localTemp: 0,
+          skinToneOpacity: 100,
+        },
       },
-      opacity: 80,
+      opacity: 82,
     });
 
     const skinTone = createDefaultLayer("skin", {
       name: "Piel — Matizador",
       mask: { ...baseMask, overlayVisible: false, revision: baseMask.revision + 3 },
       zoneParams: {
-        skin: { blemishCleanup: 0, shineControl: 0, smoothing: 0, evenTone: 28 },
+        skin: {
+          blemishCleanup: 0,
+          shineControl: 0,
+          smoothing: 0,
+          texturePreserve: 75,
+          evenTone: 32,
+          localTemp: 4,
+          skinToneOpacity: 80,
+        },
       },
-      opacity: 75,
+      opacity: 80,
     });
 
     updateActivePhoto((p) => ({

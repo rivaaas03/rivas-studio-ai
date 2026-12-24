@@ -574,7 +574,17 @@ function applyZonesToCanvas(
   const minDim = Math.min(w, h);
 
   if (hasZoneAdjustments(zones, "skin")) {
-    const { smoothing, evenTone, shineControl, blemishCleanup = 0 } = zones.skin;
+    const {
+      smoothing,
+      texturePreserve = 75,
+      evenTone,
+      localTemp = 0,
+      skinToneOpacity = 100,
+      shineControl,
+      blemishCleanup = 0,
+    } = zones.skin;
+
+    const matOpacity = clamp(skinToneOpacity / 100, 0, 1);
 
     // Stage A: Low-frequency tonal layer for Frequency Separation smoothing
     const lfBlurData =
@@ -587,9 +597,9 @@ function applyZonesToCanvas(
             ?.getImageData(0, 0, w, h).data ?? null
         : null;
 
-    // Stage B: Fine pore band (small radius) so Suavidad preserves authentic pores
+    // Stage B: Fine pore band (small radius) so Suavidad & Limpieza preserve real pores
     const poreBlurData =
-      smoothing > 0.1
+      smoothing > 0.1 || shineControl > 0.1
         ? createBlurredCopy(layerCanvas, Math.max(0.9, minDim * 0.0028))
             .getContext("2d")
             ?.getImageData(0, 0, w, h).data ?? null
@@ -602,7 +612,7 @@ function applyZonesToCanvas(
     let meanR = 1.09;
     let meanG = 0.96;
     let meanB = 0.85;
-    if (evenTone > 0.1) {
+    if (evenTone > 0.1 && matOpacity > 0.01) {
       let sumR = 0;
       let sumG = 0;
       let sumB = 0;
@@ -614,7 +624,6 @@ function applyZonesToCanvas(
         const bb = d[i + 2];
         const luma = 0.299 * rr + 0.587 * gg + 0.114 * bb;
         if (luma < 60 || luma > 220) continue;
-        // Warm skin dominance heuristic
         if (rr > gg && gg >= bb * 0.9 && rr - bb > 18) {
           sumR += rr / luma;
           sumG += gg / luma;
@@ -629,15 +638,21 @@ function applyZonesToCanvas(
       }
     }
 
-    const smoothAmt = (smoothing / 100) * 0.88;
-    const evenAmt = (evenTone / 100) * 0.56;
-    const shineAmt = (shineControl / 100) * 0.52;
+    const smoothAmt = (smoothing / 100) * 0.9;
+    const poreKeep = clamp(texturePreserve / 100, 0, 1);
+    const evenAmt = (evenTone / 100) * 0.58 * matOpacity;
+    const tempShift = (localTemp / 100) * matOpacity;
+    const shineAmt = (shineControl / 100) * 0.54;
     const cleanAmt = (blemishCleanup / 100) * 0.9;
 
     for (let i = 0; i < d.length; i += 4) {
       let r = d[i];
       let g = d[i + 1];
       let b = d[i + 2];
+
+      const hfR = poreBlurData ? r - poreBlurData[i] : 0;
+      const hfG = poreBlurData ? g - poreBlurData[i + 1] : 0;
+      const hfB = poreBlurData ? b - poreBlurData[i + 2] : 0;
 
       // 1. Limpieza: localized micro-blemishes (dark/red spots) vs low-freq patch
       if (lfBlurData && cleanAmt > 0.001) {
@@ -648,7 +663,6 @@ function applyZonesToCanvas(
         const lBlur = 0.299 * br + 0.587 * bg + 0.114 * bb;
         const redExcess = r - g - (br - bg);
         const darkerSpot = lBlur - lOrig;
-        // Heal isolated small blemishes or reddish spots without blurring edges
         if ((darkerSpot > 7 && darkerSpot < 58) || (redExcess > 6 && redExcess < 42)) {
           const spotWeight = clamp(
             Math.max((darkerSpot - 6) / 24, (redExcess - 5) / 18),
@@ -662,7 +676,19 @@ function applyZonesToCanvas(
         }
       }
 
-      // 2. Suavidad: 2-band Frequency Separation preserving crisp pores
+      // Specular shine suppression on forehead/nose bridge while preserving micro-pores
+      if (shineAmt > 0.001) {
+        const luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+        if (luma > 0.6) {
+          const factor = 1 - shineAmt * Math.pow((luma - 0.6) / 0.4, 1.28) * 0.58;
+          // Attenuate low-frequency glare then restore crisp pore texture
+          r = (r - hfR * 0.65) * factor + hfR * 0.65;
+          g = (g - hfG * 0.65) * factor + hfG * 0.65;
+          b = (b - hfB * 0.65) * factor + hfB * 0.65;
+        }
+      }
+
+      // 2. Suavidad: real 2-band Frequency Separation preserving controllable pore texture
       if (lfBlurData && smoothAmt > 0.001) {
         const br = lfBlurData[i];
         const bg = lfBlurData[i + 1];
@@ -670,12 +696,6 @@ function applyZonesToCanvas(
         const diff = (Math.abs(r - br) + Math.abs(g - bg) + Math.abs(b - bb)) / 3;
         const edgePreserve = Math.exp(-(diff * diff) / (2 * 28 * 28));
         const lfBlend = smoothAmt * edgePreserve;
-
-        // Re-inject authentic fine pore detail residual (original - fine blur)
-        const hfR = poreBlurData ? r - poreBlurData[i] : 0;
-        const hfG = poreBlurData ? g - poreBlurData[i + 1] : 0;
-        const hfB = poreBlurData ? b - poreBlurData[i + 2] : 0;
-        const poreKeep = 0.72; // keeps realistic pores visible even at high smoothing
 
         const smoothR = r + (br - r) * lfBlend;
         const smoothG = g + (bg - g) * lfBlend;
@@ -686,7 +706,7 @@ function applyZonesToCanvas(
         b = smoothB + hfB * poreKeep * lfBlend;
       }
 
-      // 3. Matizador entre tonos: harmonize face, neck & exposed skin toward adaptive mean
+      // 3. Matizador entre tonos: harmonize face/neck + local temperature with opacity
       if (evenAmt > 0.001) {
         const luma = 0.299 * r + 0.587 * g + 0.114 * b;
         if (luma > 30 && luma < 245) {
@@ -699,15 +719,10 @@ function applyZonesToCanvas(
         }
       }
 
-      // Specular shine suppression on forehead/nose bridge
-      if (shineAmt > 0.001) {
-        const luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-        if (luma > 0.62) {
-          const factor = 1 - shineAmt * Math.pow((luma - 0.62) / 0.38, 1.32) * 0.56;
-          r *= factor;
-          g *= factor;
-          b *= factor;
-        }
+      if (Math.abs(tempShift) > 0.001) {
+        r *= 1 + tempShift * 0.16;
+        g *= 1 + tempShift * 0.025;
+        b *= 1 - tempShift * 0.18;
       }
 
       d[i] = clamp(Math.round(r), 0, 255);

@@ -150,7 +150,15 @@ export const DEFAULT_EFFECTS: EffectsParams = {
 };
 
 export const DEFAULT_ZONE_PARAMS: ZoneParamsMap = {
-  skin: { smoothing: 0, evenTone: 0, shineControl: 0, blemishCleanup: 0 },
+  skin: {
+    smoothing: 0,
+    texturePreserve: 75,
+    evenTone: 0,
+    localTemp: 0,
+    skinToneOpacity: 100,
+    shineControl: 0,
+    blemishCleanup: 0,
+  },
   eyes: { brighten: 0, reduceRedness: 0, catchlight: 0 },
   clothing: { softenWrinkles: 0, removeLint: 0, toneShift: 0 },
   background: { cleanDistractions: 0, blur: 0, vignette: 0 },
@@ -325,7 +333,8 @@ export function hasEffectsAdjustments(e?: EffectsParams): boolean {
 export function hasZoneAdjustments(z: ZoneParamsMap, zone?: ZoneId): boolean {
   const checkSkin =
     z.skin.smoothing > 0.1 ||
-    z.skin.evenTone > 0.1 ||
+    (z.skin.evenTone > 0.1 && (z.skin.skinToneOpacity ?? 100) > 0.1) ||
+    (Math.abs(z.skin.localTemp ?? 0) > 0.1 && (z.skin.skinToneOpacity ?? 100) > 0.1) ||
     z.skin.shineControl > 0.1 ||
     (z.skin.blemishCleanup ?? 0) > 0.1;
   const checkEyes =

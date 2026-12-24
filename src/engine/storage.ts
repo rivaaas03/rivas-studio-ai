@@ -41,6 +41,18 @@ function normalizeLayer(raw: Partial<EditorLayer>): EditorLayer {
           typeof raw.zoneParams?.skin?.blemishCleanup === "number"
             ? raw.zoneParams.skin.blemishCleanup
             : 0,
+        texturePreserve:
+          typeof raw.zoneParams?.skin?.texturePreserve === "number"
+            ? raw.zoneParams.skin.texturePreserve
+            : 75,
+        localTemp:
+          typeof raw.zoneParams?.skin?.localTemp === "number"
+            ? raw.zoneParams.skin.localTemp
+            : 0,
+        skinToneOpacity:
+          typeof raw.zoneParams?.skin?.skinToneOpacity === "number"
+            ? raw.zoneParams.skin.skinToneOpacity
+            : 100,
       },
       eyes: { ...DEFAULT_ZONE_PARAMS.eyes, ...(raw.zoneParams?.eyes ?? {}) },
       clothing: {

@@ -85,7 +85,18 @@ const GENERIC_PORTRAIT_GEOMETRY: PortraitGeometry = {
   hair: { cx: 0.5, cy: 0.28, rx: 0.23, ry: 0.23 },
 };
 
-// Official MediaPipe 468-landmark eye contour indices
+// Official MediaPipe 468-landmark facial contour indices
+const FACE_OVAL_INDICES = [
+  10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288,
+  397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136,
+  172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109,
+];
+const LEFT_EYEBROW_INDICES = [70, 63, 105, 66, 107, 55, 65, 52, 53, 46];
+const RIGHT_EYEBROW_INDICES = [300, 293, 334, 296, 336, 285, 295, 282, 283, 276];
+const LIPS_OUTER_INDICES = [
+  61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409,
+  270, 269, 267, 0, 37, 39, 40, 185,
+];
 const LEFT_EYE_INDICES = [
   33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246,
 ];
@@ -406,6 +417,24 @@ export class MediaPipeSegmentationProvider implements ISegmentationProvider {
         throw new Error("Contexto Canvas no disponible");
       }
 
+      const drawLandmarkPolygon = (
+        targetCtx: CanvasRenderingContext2D,
+        landmarks: { x: number; y: number }[],
+        indices: number[]
+      ) => {
+        targetCtx.beginPath();
+        indices.forEach((lmIdx, i) => {
+          const pt = landmarks[lmIdx];
+          if (!pt) return;
+          const px = pt.x * w;
+          const py = pt.y * h;
+          if (i === 0) targetCtx.moveTo(px, py);
+          else targetCtx.lineTo(px, py);
+        });
+        targetCtx.closePath();
+        targetCtx.fill();
+      };
+
       if (zone === "eyes") {
         const landmarker = await this.getFaceLandmarker();
         const detection = landmarker.detect(img);
@@ -422,23 +451,9 @@ export class MediaPipeSegmentationProvider implements ISegmentationProvider {
         ctx.fillStyle = "#000000";
         ctx.fillRect(0, 0, w, h);
         ctx.fillStyle = "#ffffff";
-
-        const drawPolygon = (indices: number[]) => {
-          ctx.beginPath();
-          indices.forEach((lmIdx, i) => {
-            const pt = landmarks[lmIdx];
-            const px = pt.x * w;
-            const py = pt.y * h;
-            if (i === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          });
-          ctx.closePath();
-          ctx.fill();
-        };
-
-        drawPolygon(LEFT_EYE_INDICES);
-        drawPolygon(RIGHT_EYE_INDICES);
-        featherCanvas(canvas, options?.featherPx ?? 2.2);
+        drawLandmarkPolygon(ctx, landmarks, LEFT_EYE_INDICES);
+        drawLandmarkPolygon(ctx, landmarks, RIGHT_EYE_INDICES);
+        featherCanvas(canvas, options?.featherPx ?? 2);
 
         return {
           mask: {
@@ -447,19 +462,144 @@ export class MediaPipeSegmentationProvider implements ISegmentationProvider {
             dataUrl: canvas.toDataURL("image/png"),
             width: w,
             height: h,
-            feather: 0,
-            expand: 0,
+            feather: 8,
+            expand: 6,
             source: "mediapipe",
             zone,
             revision: 1,
           },
-          confidence: 0.96,
+          confidence: 0.97,
           providerId: this.id,
           durationMs: Math.round(performance.now() - start),
         };
       }
 
-      // Multiclass segmentation for skin (2=body-skin, 3=face-skin), clothing (4), background (0)
+      if (zone === "skin") {
+        // Run FaceLandmarker + ImageSegmenter together for surgical skin matte:
+        // Face oval (forehead, cheeks, chin) + neck/body skin, EXCLUDING eyes, eyebrows, and lips.
+        const [landmarkerRes, segmenterRes] = await Promise.allSettled([
+          this.getFaceLandmarker().then((lm) => lm.detect(img)),
+          this.getImageSegmenter().then((seg) => seg.segment(img)),
+        ]);
+
+        const landmarks =
+          landmarkerRes.status === "fulfilled"
+            ? landmarkerRes.value.faceLandmarks?.[0]
+            : undefined;
+        const categoryMask =
+          segmenterRes.status === "fulfilled"
+            ? segmenterRes.value.categoryMask
+            : undefined;
+
+        if (!landmarks && !categoryMask) {
+          const fb = await this.fallback.segmentZone(imageSrc, zone, options);
+          return {
+            ...fb,
+            fallbackUsed: true,
+            fallbackReason:
+              "No se detectó rostro ni piel con MediaPipe — se usó máscara de respaldo.",
+          };
+        }
+
+        ctx.fillStyle = "#000000";
+        ctx.fillRect(0, 0, w, h);
+
+        // 1. Add body-skin & face-skin from ImageSegmenter (neck, hands, arms)
+        if (categoryMask) {
+          const mw = categoryMask.width;
+          const mh = categoryMask.height;
+          const cats = categoryMask.getAsUint8Array();
+          const segCanvas = document.createElement("canvas");
+          segCanvas.width = mw;
+          segCanvas.height = mh;
+          const sctx = segCanvas.getContext("2d");
+          if (sctx) {
+            const outImg = sctx.createImageData(mw, mh);
+            const out = outImg.data;
+            for (let i = 0; i < cats.length; i++) {
+              const cat = cats[i];
+              const isSkin = cat === 2 || cat === 3;
+              const p = i * 4;
+              out[p] = isSkin ? 255 : 0;
+              out[p + 1] = isSkin ? 255 : 0;
+              out[p + 2] = isSkin ? 255 : 0;
+              out[p + 3] = 255;
+            }
+            sctx.putImageData(outImg, 0, 0);
+            ctx.drawImage(segCanvas, 0, 0, w, h);
+          }
+          categoryMask.close();
+        }
+
+        // 2. Refine with exact FaceLandmarker face oval (forehead, cheeks, chin)
+        if (landmarks && landmarks.length >= 455) {
+          const faceMask = document.createElement("canvas");
+          faceMask.width = w;
+          faceMask.height = h;
+          const fctx = faceMask.getContext("2d");
+          if (fctx) {
+            fctx.fillStyle = "#ffffff";
+            drawLandmarkPolygon(fctx, landmarks, FACE_OVAL_INDICES);
+            // Composite face oval safely via screen (keeps neck/body skin + exact oval)
+            ctx.save();
+            ctx.globalCompositeOperation = "lighten";
+            ctx.drawImage(faceMask, 0, 0);
+            ctx.restore();
+          }
+
+          // 3. Strictly exclude eyes, eyebrows, and lips so retouch preserves sharpness
+          const exclCanvas = document.createElement("canvas");
+          exclCanvas.width = w;
+          exclCanvas.height = h;
+          const ectx = exclCanvas.getContext("2d");
+          if (ectx) {
+            ectx.fillStyle = "#ffffff";
+            drawLandmarkPolygon(ectx, landmarks, LEFT_EYE_INDICES);
+            drawLandmarkPolygon(ectx, landmarks, RIGHT_EYE_INDICES);
+            drawLandmarkPolygon(ectx, landmarks, LEFT_EYEBROW_INDICES);
+            drawLandmarkPolygon(ectx, landmarks, RIGHT_EYEBROW_INDICES);
+            drawLandmarkPolygon(ectx, landmarks, LIPS_OUTER_INDICES);
+            // Slightly pad exclusion zones so halos don't creep onto eyelashes or lips
+            featherCanvas(exclCanvas, 3.2);
+            ctx.save();
+            ctx.globalCompositeOperation = "destination-out";
+            ctx.drawImage(exclCanvas, 0, 0);
+            ctx.restore();
+
+            // Re-flatten alpha onto pure black background
+            const flat = ctx.getImageData(0, 0, w, h);
+            const fd = flat.data;
+            for (let i = 0; i < fd.length; i += 4) {
+              const v = Math.round((fd[i] * fd[i + 3]) / 255);
+              fd[i] = fd[i + 1] = fd[i + 2] = v;
+              fd[i + 3] = 255;
+            }
+            ctx.putImageData(flat, 0, 0);
+          }
+        }
+
+        featherCanvas(canvas, options?.featherPx ?? 2.4);
+
+        return {
+          mask: {
+            enabled: true,
+            overlayVisible: false,
+            dataUrl: canvas.toDataURL("image/png"),
+            width: w,
+            height: h,
+            feather: 14,
+            expand: 0,
+            source: "mediapipe",
+            zone,
+            revision: 1,
+          },
+          confidence: landmarks ? 0.96 : 0.9,
+          providerId: this.id,
+          durationMs: Math.round(performance.now() - start),
+        };
+      }
+
+      // Multiclass segmentation for clothing (4) and background (0)
       const segmenter = await this.getImageSegmenter();
       const result = segmenter.segment(img);
       const categoryMask = result.categoryMask;
@@ -483,11 +623,7 @@ export class MediaPipeSegmentationProvider implements ISegmentationProvider {
 
       for (let i = 0; i < cats.length; i++) {
         const cat = cats[i];
-        let match = false;
-        if (zone === "background") match = cat === 0;
-        else if (zone === "skin") match = cat === 2 || cat === 3;
-        else if (zone === "clothing") match = cat === 4;
-
+        const match = zone === "background" ? cat === 0 : cat === 4;
         const val = match ? 255 : 0;
         if (match) activePixels += 1;
         const p = i * 4;
@@ -500,7 +636,6 @@ export class MediaPipeSegmentationProvider implements ISegmentationProvider {
       rctx.putImageData(outImg, 0, 0);
       categoryMask.close();
 
-      // If no meaningful region detected, gracefully fall back to local calibrated matte
       const coverage = activePixels / Math.max(1, cats.length);
       if (coverage < 0.008) {
         const fb = await this.fallback.segmentZone(imageSrc, zone, options);
@@ -513,7 +648,7 @@ export class MediaPipeSegmentationProvider implements ISegmentationProvider {
       }
 
       ctx.drawImage(rawCanvas, 0, 0, w, h);
-      featherCanvas(canvas, options?.featherPx ?? 2.5);
+      featherCanvas(canvas, options?.featherPx ?? (zone === "background" ? 3.2 : 2.5));
 
       return {
         mask: {
@@ -522,7 +657,7 @@ export class MediaPipeSegmentationProvider implements ISegmentationProvider {
           dataUrl: canvas.toDataURL("image/png"),
           width: w,
           height: h,
-          feather: 0,
+          feather: zone === "background" ? 18 : 10,
           expand: 0,
           source: "mediapipe",
           zone,

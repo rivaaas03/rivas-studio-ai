@@ -456,8 +456,51 @@ export function LayerStackPanel({
         )}
       </div>
 
-      {/* Mask Brush Refining Drawer */}
+      {/* Mask Edge Refinement & Brush Drawer */}
       <div className="border-t border-[#272521] bg-[#121215] p-2.5">
+        {selectedLayer && selectedLayer.mask.dataUrl && (
+          <div className="mb-2.5 space-y-1.5 border-b border-[#222228] pb-2">
+            <div className="flex items-center justify-between text-[9.5px] font-semibold tracking-[0.05em] text-[#8e8b84] uppercase">
+              <span>Refinamiento de borde</span>
+              <span className="font-mono text-[#a6a299]">
+                {selectedLayer.mask.source}
+              </span>
+            </div>
+            <PrecisionSlider
+              id="mask-feather"
+              label="Calado (Feather)"
+              value={selectedLayer.mask.feather ?? 0}
+              min={0}
+              max={100}
+              defaultValue={0}
+              suffix="%"
+              onChange={(v) =>
+                onUpdateLayer(selectedLayer.id, (l) => ({
+                  ...l,
+                  mask: { ...l.mask, feather: v },
+                }))
+              }
+            />
+            <PrecisionSlider
+              id="mask-expand"
+              label="Expansión / Contracción"
+              value={selectedLayer.mask.expand ?? 0}
+              min={-100}
+              max={100}
+              defaultValue={0}
+              suffix="%"
+              bipolar
+              signed
+              onChange={(v) =>
+                onUpdateLayer(selectedLayer.id, (l) => ({
+                  ...l,
+                  mask: { ...l.mask, expand: v },
+                }))
+              }
+            />
+          </div>
+        )}
+
         <div className="mb-2 flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.05em] text-[#b4b4be] uppercase">
             <Wand2 className="h-3 w-3 text-[#c6a87c]" />
@@ -550,42 +593,6 @@ export function LayerStackPanel({
               suffix="%"
               onChange={(v) => onBrushChange((b) => ({ ...b, hardness: v }))}
             />
-
-            {/* Live non-destructive edge refinement */}
-            <div className="space-y-1.5 border-t border-[#222228] pt-1.5">
-              <PrecisionSlider
-                id="mask-feather"
-                label="Calado (Feather)"
-                value={selectedLayer.mask.feather ?? 0}
-                min={0}
-                max={100}
-                defaultValue={0}
-                suffix="%"
-                onChange={(v) =>
-                  onUpdateLayer(selectedLayer.id, (l) => ({
-                    ...l,
-                    mask: { ...l.mask, feather: v },
-                  }))
-                }
-              />
-              <PrecisionSlider
-                id="mask-expand"
-                label="Expansión / Contracción"
-                value={selectedLayer.mask.expand ?? 0}
-                min={-100}
-                max={100}
-                defaultValue={0}
-                suffix="%"
-                bipolar
-                signed
-                onChange={(v) =>
-                  onUpdateLayer(selectedLayer.id, (l) => ({
-                    ...l,
-                    mask: { ...l.mask, expand: v },
-                  }))
-                }
-              />
-            </div>
 
             <div className="grid grid-cols-3 gap-1 pt-0.5">
               <button

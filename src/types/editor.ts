@@ -95,8 +95,14 @@ export interface EffectsParams {
 export interface SkinZoneParams {
   /** Two-band frequency-separation smoothing preserving pores (0..100) */
   smoothing: number;
+  /** High-frequency pore/texture detail preservation (0..100) */
+  texturePreserve?: number;
   /** Skin tone harmonizer across face/neck/exposed skin (0..100) */
   evenTone: number;
+  /** Local skin color temperature shift (-100 cool to +100 warm) */
+  localTemp?: number;
+  /** Matizador layer blend opacity (0..100) */
+  skinToneOpacity?: number;
   /** Local specular shine suppression (0..100) */
   shineControl: number;
   /** Local micro-blemish & spot cleanup (0..100) */
