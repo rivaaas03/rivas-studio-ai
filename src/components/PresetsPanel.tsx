@@ -13,7 +13,7 @@ interface PresetsPanelProps {
   onDeletePreset: (presetId: string) => void;
 }
 
-export function PresetsPanel({
+export const PresetsPanel = React.memo(function PresetsPanel({
   presets,
   activePresetId,
   onApplyPreset,
@@ -158,4 +158,4 @@ export function PresetsPanel({
       )}
     </section>
   );
-}
+});

@@ -27,8 +27,25 @@ import { refineGrayscaleMaskCanvas } from "./maskUtils";
 import { getSamplePortraitAnchors } from "./segmentationEngine";
 import { clamp, loadImageElement } from "@/lib/utils";
 
-const maskAlphaCache = new Map<string, { key: string; canvas: HTMLCanvasElement }>();
+type CachedCanvasSurface = HTMLCanvasElement | OffscreenCanvas;
+
+function createCachedSurface(width: number, height: number): CachedCanvasSurface {
+  if (typeof OffscreenCanvas !== "undefined") {
+    return new OffscreenCanvas(width, height);
+  }
+  const c = document.createElement("canvas");
+  c.width = width;
+  c.height = height;
+  return c;
+}
+
+const maskAlphaCache = new Map<string, { key: string; canvas: CachedCanvasSurface }>();
+const maskImageCache = new Map<string, HTMLImageElement>();
 const imageCache = new Map<string, HTMLImageElement>();
+const proxySourceCache = new Map<
+  string,
+  { width: number; height: number; surface: CachedCanvasSurface }
+>();
 
 async function getCachedImage(src: string): Promise<HTMLImageElement> {
   const existing = imageCache.get(src);
@@ -44,9 +61,57 @@ async function getCachedImage(src: string): Promise<HTMLImageElement> {
   return img;
 }
 
+async function getCachedMaskImage(dataUrl: string): Promise<HTMLImageElement> {
+  const existing = maskImageCache.get(dataUrl);
+  if (existing && existing.complete && existing.naturalWidth > 0) {
+    return existing;
+  }
+  const img = await loadImageElement(dataUrl);
+  maskImageCache.set(dataUrl, img);
+  if (maskImageCache.size > 48) {
+    const firstKey = maskImageCache.keys().next().value;
+    if (firstKey) maskImageCache.delete(firstKey);
+  }
+  return img;
+}
+
+/**
+ * Returns a pre-downscaled offscreen proxy buffer (<= maxEdge) for interactive drags
+ * so every frame blits an already-resized image instead of resampling the full original.
+ */
+function getOrBuildProxySource(
+  src: string,
+  img: HTMLImageElement,
+  targetW: number,
+  targetH: number,
+  maxEdge: number
+): CanvasImageSource {
+  if (maxEdge <= 0 || maxEdge > 1200) return img;
+  const key = `${src.length}:${src.slice(0, 64)}:${maxEdge}`;
+  const cached = proxySourceCache.get(key);
+  if (cached && cached.width === targetW && cached.height === targetH) {
+    return cached.surface;
+  }
+  const surface = createCachedSurface(targetW, targetH);
+  const pctx = surface.getContext("2d") as
+    | CanvasRenderingContext2D
+    | OffscreenCanvasRenderingContext2D
+    | null;
+  if (!pctx) return img;
+  pctx.clearRect(0, 0, targetW, targetH);
+  pctx.drawImage(img, 0, 0, targetW, targetH);
+
+  proxySourceCache.set(key, { width: targetW, height: targetH, surface });
+  if (proxySourceCache.size > 12) {
+    const firstKey = proxySourceCache.keys().next().value;
+    if (firstKey) proxySourceCache.delete(firstKey);
+  }
+  return surface;
+}
+
 /**
  * Converts a grayscale PNG mask (white = keep, black = hide) into an alpha-channel
- * canvas with live non-destructive feather & morphological expand/contract refinement.
+ * offscreen buffer cached by revision, feather, expansion, and target dimensions.
  */
 async function getMaskAlphaCanvas(
   layerId: string,
@@ -56,10 +121,10 @@ async function getMaskAlphaCanvas(
   height: number,
   feather = 0,
   expand = 0
-): Promise<HTMLCanvasElement | null> {
+): Promise<CachedCanvasSurface | null> {
   if (!dataUrl) return null;
   const cacheKey = `${layerId}_${width}x${height}`;
-  const stateKey = `${revision}_f${Math.round(feather)}_e${Math.round(expand)}`;
+  const stateKey = `${revision}_f${Math.round(feather)}_e${Math.round(expand)}_len${dataUrl.length}`;
   const cached = maskAlphaCache.get(cacheKey);
   if (cached && cached.key === stateKey) {
     return cached.canvas;
@@ -67,7 +132,7 @@ async function getMaskAlphaCanvas(
 
   let img: HTMLImageElement;
   try {
-    img = await loadImageElement(dataUrl);
+    img = await getCachedMaskImage(dataUrl);
   } catch {
     return null;
   }
@@ -92,14 +157,27 @@ async function getMaskAlphaCanvas(
     d[i + 2] = 255;
     d[i + 3] = lum;
   }
-  ctx.putImageData(imageData, 0, 0);
 
-  maskAlphaCache.set(cacheKey, { key: stateKey, canvas: refined });
+  // Store final processed mask in OffscreenCanvas when available for zero DOM overhead
+  const cachedSurface = createCachedSurface(width, height);
+  const sctx = cachedSurface.getContext("2d") as
+    | CanvasRenderingContext2D
+    | OffscreenCanvasRenderingContext2D
+    | null;
+  if (sctx) {
+    sctx.putImageData(imageData, 0, 0);
+  } else {
+    ctx.putImageData(imageData, 0, 0);
+    maskAlphaCache.set(cacheKey, { key: stateKey, canvas: refined });
+    return refined;
+  }
+
+  maskAlphaCache.set(cacheKey, { key: stateKey, canvas: cachedSurface });
   if (maskAlphaCache.size > 48) {
     const firstKey = maskAlphaCache.keys().next().value;
     if (firstKey) maskAlphaCache.delete(firstKey);
   }
-  return refined;
+  return cachedSurface;
 }
 
 function createBlurredCopy(
@@ -1026,6 +1104,8 @@ export interface RenderResultOptions {
   showMaskOverlays?: boolean;
   /** Force skipping all layers (renders pure untouched original) */
   bypassAllLayers?: boolean;
+  /** Skip pixel-delta measurement readbacks during interactive drags for locked 60 fps */
+  skipMetrics?: boolean;
   /** Optional predicate returning true if a newer render superseded this one */
   isStale?: () => boolean;
   /** Optional deterministic key describing the exact layer/param state */
@@ -1059,6 +1139,8 @@ let globalRenderVersion = 0;
  * Produces a deterministic render signature covering photo source, view mode,
  * layer order, visibility, opacity, blend mode, every color/detail/zone param,
  * and mask state so any edit unconditionally invalidates and redraws the canvas.
+ * Intentionally excludes `selectedLayerId` because selecting another layer does
+ * not change rendered pixels.
  */
 export function computePhotoRenderKey(photo: PhotoAsset, viewMode = "split"): string {
   const layersSig = photo.layers.map((l) => [
@@ -1080,29 +1162,30 @@ export function computePhotoRenderKey(photo: PhotoAsset, viewMode = "split"): st
     l.mask.expand ?? 0,
     l.mask.dataUrl.length,
   ]);
-  return JSON.stringify([photo.id, photo.src.length, photo.selectedLayerId, viewMode, layersSig]);
+  return JSON.stringify([photo.id, photo.src.length, viewMode, layersSig]);
 }
 
-function sampleCanvasRgb(
-  ctx: CanvasRenderingContext2D,
-  width: number,
-  height: number,
-  samples = 64
-): Uint8Array {
-  const out = new Uint8Array(samples * 3);
-  const cols = 8;
-  const rows = Math.max(1, Math.ceil(samples / cols));
-  let idx = 0;
-  for (let r = 0; r < rows && idx < samples; r++) {
-    const py = Math.min(height - 1, Math.floor(((r + 0.5) / rows) * height));
-    for (let c = 0; c < cols && idx < samples; c++) {
-      const px = Math.min(width - 1, Math.floor(((c + 0.5) / cols) * width));
-      const p = ctx.getImageData(px, py, 1, 1).data;
-      out[idx * 3] = p[0];
-      out[idx * 3 + 1] = p[1];
-      out[idx * 3 + 2] = p[2];
-      idx++;
-    }
+let sharedMetricCanvas: HTMLCanvasElement | null = null;
+let sharedTintCanvas: HTMLCanvasElement | null = null;
+let sharedHistogramCanvas: HTMLCanvasElement | null = null;
+
+function sampleCanvasRgb(sourceCanvas: HTMLCanvasElement): Uint8Array {
+  const grid = 8;
+  const out = new Uint8Array(grid * grid * 3);
+  if (!sharedMetricCanvas) {
+    sharedMetricCanvas = document.createElement("canvas");
+    sharedMetricCanvas.width = grid;
+    sharedMetricCanvas.height = grid;
+  }
+  const mctx = sharedMetricCanvas.getContext("2d", { willReadFrequently: true });
+  if (!mctx) return out;
+  mctx.clearRect(0, 0, grid, grid);
+  mctx.drawImage(sourceCanvas, 0, 0, grid, grid);
+  const data = mctx.getImageData(0, 0, grid, grid).data;
+  for (let i = 0, j = 0; i < data.length; i += 4, j += 3) {
+    out[j] = data[i];
+    out[j + 1] = data[i + 1];
+    out[j + 2] = data[i + 2];
   }
   return out;
 }
@@ -1203,10 +1286,11 @@ export async function renderPhotoToCanvas(
 
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = "source-over";
-  ctx.drawImage(img, 0, 0, targetW, targetH);
+  const drawSource = getOrBuildProxySource(photo.src, img, targetW, targetH, maxEdge);
+  ctx.drawImage(drawSource, 0, 0, targetW, targetH);
 
-  const shouldMeasure = !options?.bypassAllLayers;
-  const beforeSample = shouldMeasure ? sampleCanvasRgb(ctx, targetW, targetH, 64) : null;
+  const shouldMeasure = !options?.bypassAllLayers && !options?.skipMetrics;
+  const beforeSample = shouldMeasure ? sampleCanvasRgb(outputCanvas) : null;
 
   let layersApplied = 0;
 
@@ -1334,7 +1418,7 @@ export async function renderPhotoToCanvas(
   let renderVersion = globalRenderVersion;
 
   if (shouldMeasure && beforeSample) {
-    const afterSample = sampleCanvasRgb(ctx, targetW, targetH, 64);
+    const afterSample = sampleCanvasRgb(outputCanvas);
     meanDelta = computeMeanRgbDelta(beforeSample, afterSample);
     pixelsModified = meanDelta > 0.05;
     renderVersion = ++globalRenderVersion;
@@ -1383,9 +1467,14 @@ export async function renderPhotoToCanvas(
   if (options?.showMaskOverlays) {
     const overlayLayers = photo.layers.filter((l) => l.mask.overlayVisible);
     if (overlayLayers.length > 0) {
-      const tintCanvas = document.createElement("canvas");
-      tintCanvas.width = targetW;
-      tintCanvas.height = targetH;
+      if (!sharedTintCanvas) {
+        sharedTintCanvas = document.createElement("canvas");
+      }
+      if (sharedTintCanvas.width !== targetW || sharedTintCanvas.height !== targetH) {
+        sharedTintCanvas.width = targetW;
+        sharedTintCanvas.height = targetH;
+      }
+      const tintCanvas = sharedTintCanvas;
       const tctx = tintCanvas.getContext("2d");
 
       for (const layer of overlayLayers) {
@@ -1452,18 +1541,35 @@ export function computeHistogram(canvas: HTMLCanvasElement, bins = 96): Histogra
   const bBins = new Array<number>(bins).fill(0);
   const lBins = new Array<number>(bins).fill(0);
 
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (!ctx || canvas.width === 0 || canvas.height === 0) {
+  if (canvas.width === 0 || canvas.height === 0) {
     return { r: rBins, g: gBins, b: bBins, luma: lBins };
   }
 
-  const w = canvas.width;
-  const h = canvas.height;
-  const data = ctx.getImageData(0, 0, w, h).data;
-  const stride = Math.max(1, Math.floor((w * h) / 28000)) * 4;
+  // Downsample onto a pooled <=240px buffer so full-res photos never allocate 96MB getImageData arrays
+  const maxSide = 240;
+  const scale =
+    Math.max(canvas.width, canvas.height) > maxSide
+      ? maxSide / Math.max(canvas.width, canvas.height)
+      : 1;
+  const sw = Math.max(1, Math.round(canvas.width * scale));
+  const sh = Math.max(1, Math.round(canvas.height * scale));
+  if (!sharedHistogramCanvas) {
+    sharedHistogramCanvas = document.createElement("canvas");
+  }
+  if (sharedHistogramCanvas.width !== sw || sharedHistogramCanvas.height !== sh) {
+    sharedHistogramCanvas.width = sw;
+    sharedHistogramCanvas.height = sh;
+  }
+  const hctx = sharedHistogramCanvas.getContext("2d", { willReadFrequently: true });
+  if (!hctx) {
+    return { r: rBins, g: gBins, b: bBins, luma: lBins };
+  }
+  hctx.clearRect(0, 0, sw, sh);
+  hctx.drawImage(canvas, 0, 0, sw, sh);
+  const data = hctx.getImageData(0, 0, sw, sh).data;
   let maxVal = 1;
 
-  for (let i = 0; i < data.length; i += stride) {
+  for (let i = 0; i < data.length; i += 4) {
     const r = data[i];
     const g = data[i + 1];
     const b = data[i + 2];
@@ -1501,13 +1607,16 @@ export async function exportRenderedPhoto(
     maxEdge,
     showMaskOverlays: false,
     bypassAllLayers: false,
+    skipMetrics: true,
   });
   return exportCanvas.toDataURL(format, quality);
 }
 
 export function clearRenderCaches(): void {
   maskAlphaCache.clear();
+  maskImageCache.clear();
   imageCache.clear();
+  proxySourceCache.clear();
 }
 
 export type LayerListHelper = EditorLayer[];

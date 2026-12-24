@@ -11,7 +11,7 @@ interface HistogramProps {
   onToggleHighlightClipping?: () => void;
 }
 
-export function Histogram({
+export const Histogram = React.memo(function Histogram({
   data,
   showShadowClipping = false,
   showHighlightClipping = false,
@@ -147,4 +147,4 @@ export function Histogram({
       />
     </div>
   );
-}
+});

@@ -74,6 +74,8 @@ export function CanvasViewport({
   const sideAfterRef = useRef<HTMLCanvasElement | null>(null);
   const renderTokenRef = useRef(0);
   const renderRafRef = useRef<number | null>(null);
+  const histogramTimerRef = useRef<number | null>(null);
+  const histogramRafRef = useRef<number | null>(null);
   const onHistogramRef = useRef(onHistogramUpdate);
 
   useEffect(() => {
@@ -203,9 +205,10 @@ export function CanvasViewport({
     if (!beforeTarget) return;
 
     renderPhotoToCanvas(photo, beforeTarget, {
-      maxEdge: 1400,
+      maxEdge: 1200,
       bypassAllLayers: true,
       showMaskOverlays: false,
+      skipMetrics: true,
     }).catch((err) => {
       if (!cancelled) console.error("Error en renderizado base:", err);
     });
@@ -227,7 +230,38 @@ export function CanvasViewport({
     isInteracting: boolean;
     renderKey: string;
   } | null>(null);
-  const lastDrawTsRef = useRef(0);
+  const wasInteractingRef = useRef(false);
+
+  const scheduleHistogramUpdate = useCallback(
+    (sourceCanvas: HTMLCanvasElement | null, immediate = false) => {
+      if (histogramTimerRef.current !== null) {
+        window.clearTimeout(histogramTimerRef.current);
+        histogramTimerRef.current = null;
+      }
+      if (histogramRafRef.current !== null) {
+        window.cancelAnimationFrame(histogramRafRef.current);
+        histogramRafRef.current = null;
+      }
+      if (!sourceCanvas || sourceCanvas.width === 0) return;
+
+      const run = () => {
+        histogramRafRef.current = window.requestAnimationFrame(() => {
+          histogramRafRef.current = null;
+          onHistogramRef.current(computeHistogram(sourceCanvas, 96));
+        });
+      };
+
+      if (immediate) {
+        run();
+      } else {
+        histogramTimerRef.current = window.setTimeout(() => {
+          histogramTimerRef.current = null;
+          run();
+        }, 140);
+      }
+    },
+    []
+  );
 
   const scheduleClippingOverlay = useCallback(
     (sourceCanvas: HTMLCanvasElement | null, shadowsOn: boolean, highlightsOn: boolean) => {
@@ -288,7 +322,7 @@ export function CanvasViewport({
     []
   );
 
-  // Clean up any pending rAF on unmount
+  // Clean up any pending rAF/timers on unmount
   useEffect(() => {
     return () => {
       if (renderRafRef.current !== null) {
@@ -299,21 +333,38 @@ export function CanvasViewport({
         window.cancelAnimationFrame(clippingRafRef.current);
         clippingRafRef.current = null;
       }
+      if (histogramTimerRef.current !== null) {
+        window.clearTimeout(histogramTimerRef.current);
+        histogramTimerRef.current = null;
+      }
+      if (histogramRafRef.current !== null) {
+        window.cancelAnimationFrame(histogramRafRef.current);
+        histogramRafRef.current = null;
+      }
     };
   }, []);
 
-  // Recompute clipping overlay immediately when toggles change without re-running layer stack
+  // Recompute clipping overlay immediately when toggles change (deferred during active drags)
   useEffect(() => {
+    if (isInteracting) return;
     const src = viewMode === "side-by-side" ? sideAfterRef.current : afterCanvasRef.current;
     scheduleClippingOverlay(src, showShadowClipping, showHighlightClipping);
-  }, [showShadowClipping, showHighlightClipping, viewMode, renderDebug.version, scheduleClippingOverlay]);
+  }, [
+    showShadowClipping,
+    showHighlightClipping,
+    viewMode,
+    renderDebug.version,
+    isInteracting,
+    scheduleClippingOverlay,
+  ]);
 
-  // Zero-delay rAF render pipeline keyed explicitly on photo + renderKey + viewMode + isInteracting:
-  // - Cancels stale pending rAF frames whenever a newer renderKey arrives
-  // - Draws immediately on first tick / >=16ms elapsed / final commit for zero perceptible drag delay
-  // - While dragging (`isInteracting`), renders a 1400px working proxy and defers histogram until pointerup
+  // 60 fps rAF render pipeline:
+  // - While dragging (`isInteracting`), renders a cached <=1200px proxy with zero metric/histogram readbacks
+  // - On `pointerup` (`!isInteracting`), cancels any pending frame and dispatches a full-resolution pass + histogram
   useEffect(() => {
     if (!photo) return;
+    const justReleased = wasInteractingRef.current && !isInteracting;
+    wasInteractingRef.current = isInteracting;
     latestRenderRef.current = { photo, viewMode, isInteracting, renderKey };
 
     if (renderRafRef.current !== null) {
@@ -329,7 +380,6 @@ export function CanvasViewport({
       const job = latestRenderRef.current;
       if (!job) return;
 
-      lastDrawTsRef.current = performance.now();
       const token = scheduledToken;
       const afterTarget =
         job.viewMode === "side-by-side" ? sideAfterRef.current : afterCanvasRef.current;
@@ -341,23 +391,25 @@ export function CanvasViewport({
 
       try {
         const result = await renderPhotoToCanvas(job.photo, afterTarget, {
-          maxEdge: job.isInteracting ? 1400 : 0,
+          maxEdge: job.isInteracting ? 1200 : 0,
           showMaskOverlays: true,
           bypassAllLayers: false,
+          skipMetrics: job.isInteracting,
           renderKey: job.renderKey,
           isStale: () => token !== renderTokenRef.current,
         });
         if (result.stale || token !== renderTokenRef.current) return;
 
-        setRenderedSize({ w: result.width, h: result.height });
-        setLayersApplied(result.layersApplied);
-        setRenderDebug({
-          version: result.renderVersion,
-          modified: result.pixelsModified,
-          meanDelta: result.meanDelta,
-        });
         if (!job.isInteracting) {
-          onHistogramRef.current(computeHistogram(afterTarget, 96));
+          setRenderedSize({ w: result.width, h: result.height });
+          setLayersApplied(result.layersApplied);
+          setRenderDebug({
+            version: result.renderVersion,
+            modified: result.pixelsModified,
+            meanDelta: result.meanDelta,
+          });
+          // Immediate histogram on pointerup release; debounced (~140ms) for discrete edits
+          scheduleHistogramUpdate(afterTarget, justReleased);
         }
       } catch (err) {
         console.error("Error en renderizado:", err);
@@ -368,17 +420,10 @@ export function CanvasViewport({
       }
     };
 
-    const elapsed = performance.now() - lastDrawTsRef.current;
-    if (!isInteracting || elapsed >= 16) {
-      queueMicrotask(() => {
-        void executeRender();
-      });
-    } else {
-      renderRafRef.current = window.requestAnimationFrame(() => {
-        void executeRender();
-      });
-    }
-  }, [photo, renderKey, viewMode, isInteracting]);
+    renderRafRef.current = window.requestAnimationFrame(() => {
+      void executeRender();
+    });
+  }, [photo, renderKey, viewMode, isInteracting, scheduleHistogramUpdate]);
 
   const computeNormalizedPointer = useCallback((clientX: number, clientY: number) => {
     const el = imageFrameRef.current;

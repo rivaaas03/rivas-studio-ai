@@ -141,7 +141,7 @@ const GRADIENT_TEMP = "linear-gradient(90deg, #4b7bb8 0%, #3a3a42 50%, #c88d4b 1
 const GRADIENT_TINT = "linear-gradient(90deg, #4c8666 0%, #3a3a42 50%, #a85f8c 100%)";
 const GRADIENT_SAT = "linear-gradient(90deg, #4d4d54 0%, #6c6c73 50%, #bd6b4b 100%)";
 
-export function InspectorPanel({
+export const InspectorPanel = React.memo(function InspectorPanel({
   collapsed,
   onToggleCollapse,
   activeMode,
@@ -1461,4 +1461,4 @@ export function InspectorPanel({
       </div>
     </aside>
   );
-}
+});

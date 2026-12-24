@@ -1720,6 +1720,117 @@ export function StudioEditor() {
     selectedLayer,
   ]);
 
+  const EMPTY_LAYERS = useMemo<EditorLayer[]>(() => [], []);
+  const handleOpenSync = useCallback(() => setSyncOpen(true), []);
+  const handleOpenExport = useCallback(() => setExportOpen(true), []);
+  const handleClearBatchSelection = useCallback(() => setSelectedPhotoIds([]), []);
+  const handleImportClick = useCallback(() => photoInputRef.current?.click(), []);
+  const handleToggleInspectorCollapse = useCallback(
+    () => setInspectorCollapsed((c) => !c),
+    []
+  );
+  const handleToggleShadowClipping = useCallback(
+    () => setShowShadowClipping((s) => !s),
+    []
+  );
+  const handleToggleHighlightClipping = useCallback(
+    () => setShowHighlightClipping((h) => !h),
+    []
+  );
+
+  const selectedLayerRef = useRef<EditorLayer | null>(selectedLayer);
+  const inspectorModeRef = useRef<InspectorMode>(inspectorMode);
+  useEffect(() => {
+    selectedLayerRef.current = selectedLayer;
+  }, [selectedLayer]);
+  useEffect(() => {
+    inspectorModeRef.current = inspectorMode;
+  }, [inspectorMode]);
+
+  const handleApplyPresetStable = useCallback(
+    (preset: StudioPreset) => {
+      setPreviewPreset(null);
+      const layer = selectedLayerRef.current;
+      pushModeSnapshot(layer, "develop", true);
+      pushModeSnapshot(layer, "color", true);
+      pushModeSnapshot(layer, "detail", true);
+      handleApplyPreset(preset);
+    },
+    [handleApplyPreset, pushModeSnapshot]
+  );
+  const handleUpdateCurveChannelStable = useCallback(
+    (ch: CurveChannel, pts: CurvePoint[]) => {
+      pushModeSnapshot(selectedLayerRef.current, "color");
+      handleUpdateCurveChannel(ch, pts);
+    },
+    [handleUpdateCurveChannel, pushModeSnapshot]
+  );
+  const handleResetAllCurvesStable = useCallback(() => {
+    pushModeSnapshot(selectedLayerRef.current, "color", true);
+    handleResetAllCurves();
+  }, [handleResetAllCurves, pushModeSnapshot]);
+  const handleUpdateColorWheelStable = useCallback(
+    (id: ColorWheelId, next: ColorWheelValue) => {
+      pushModeSnapshot(selectedLayerRef.current, "color");
+      handleUpdateColorWheel(id, next);
+    },
+    [handleUpdateColorWheel, pushModeSnapshot]
+  );
+  const handleResetColorWheelsStable = useCallback(() => {
+    pushModeSnapshot(selectedLayerRef.current, "color", true);
+    handleResetColorWheels();
+  }, [handleResetColorWheels, pushModeSnapshot]);
+  const handleUpdateColorEditorStable = useCallback(
+    (updater: (prev: ColorEditorParams) => ColorEditorParams) => {
+      pushModeSnapshot(selectedLayerRef.current, "color");
+      handleUpdateColorEditor(updater);
+    },
+    [handleUpdateColorEditor, pushModeSnapshot]
+  );
+  const handleResetColorEditorStable = useCallback(() => {
+    pushModeSnapshot(selectedLayerRef.current, "color", true);
+    handleResetColorEditor();
+  }, [handleResetColorEditor, pushModeSnapshot]);
+  const handleUpdateDetailStable = useCallback(
+    (patch: Partial<DetailParams>) => {
+      pushModeSnapshot(
+        selectedLayerRef.current,
+        inspectorModeRef.current === "detail" ? "detail" : "develop"
+      );
+      handleUpdateDetail(patch);
+    },
+    [handleUpdateDetail, pushModeSnapshot]
+  );
+  const handleResetDetailStable = useCallback(() => {
+    pushModeSnapshot(
+      selectedLayerRef.current,
+      inspectorModeRef.current === "detail" ? "detail" : "develop",
+      true
+    );
+    handleResetDetail();
+  }, [handleResetDetail, pushModeSnapshot]);
+  const handleUpdateEffectsStable = useCallback(
+    (patch: Partial<EffectsParams>) => {
+      pushModeSnapshot(selectedLayerRef.current, "detail");
+      handleUpdateEffects(patch);
+    },
+    [handleUpdateEffects, pushModeSnapshot]
+  );
+  const handleUpdateZoneParamsStable = useCallback(
+    <Z extends ZoneId>(zone: Z, patch: Partial<ZoneParamsMap[Z]>) => {
+      pushModeSnapshot(selectedLayerRef.current, "masks");
+      handleUpdateZoneParams(zone, patch);
+    },
+    [handleUpdateZoneParams, pushModeSnapshot]
+  );
+  const handleResetZoneStable = useCallback(
+    (zone: ZoneId) => {
+      pushModeSnapshot(selectedLayerRef.current, "masks", true);
+      handleResetZone(zone);
+    },
+    [handleResetZone, pushModeSnapshot]
+  );
+
   const activeMaskHistory = selectedLayer
     ? maskHistoryMeta[selectedLayer.id] ?? { canUndo: false, canRedo: false }
     : { canUndo: false, canRedo: false };
@@ -1761,8 +1872,8 @@ export function StudioEditor() {
         onRenameProject={handleRenameProject}
         onImportPhotos={handleImportPhotos}
         onViewModeChange={setViewMode}
-        onOpenSync={() => setSyncOpen(true)}
-        onOpenExport={() => setExportOpen(true)}
+        onOpenSync={handleOpenSync}
+        onOpenExport={handleOpenExport}
         onExportJson={handleExportJson}
         onImportJson={handleImportJson}
         onResetSamples={handleResetSamples}
@@ -1780,7 +1891,7 @@ export function StudioEditor() {
           } lg:order-1 lg:flex lg:h-full lg:w-auto lg:flex-none lg:shrink-0`}
         >
           <LayerStackPanel
-            layers={activePhoto?.layers ?? []}
+            layers={activePhoto?.layers ?? EMPTY_LAYERS}
             selectedLayerId={selectedLayer?.id ?? null}
             brush={brush}
             hasActivePhoto={Boolean(activePhoto)}
@@ -1819,7 +1930,7 @@ export function StudioEditor() {
             onBrushStroke={handleBrushStroke}
             onDropFiles={handleImportPhotos}
             onLoadSamples={handleResetSamples}
-            onImportClick={() => photoInputRef.current?.click()}
+            onImportClick={handleImportClick}
             providerLabel={activeProviderId}
           />
           <div className="hidden lg:block">
@@ -1829,10 +1940,10 @@ export function StudioEditor() {
               selectedPhotoIds={selectedPhotoIds}
               onSelectPhoto={handleSelectPhoto}
               onToggleBatchPhoto={handleToggleBatchPhoto}
-              onClearBatchSelection={() => setSelectedPhotoIds([])}
-              onSyncSelected={() => setSyncOpen(true)}
+              onClearBatchSelection={handleClearBatchSelection}
+              onSyncSelected={handleOpenSync}
               onRemovePhoto={handleRemovePhoto}
-              onImportClick={() => photoInputRef.current?.click()}
+              onImportClick={handleImportClick}
             />
           </div>
         </main>
@@ -1847,10 +1958,10 @@ export function StudioEditor() {
               selectedPhotoIds={selectedPhotoIds}
               onSelectPhoto={handleSelectPhoto}
               onToggleBatchPhoto={handleToggleBatchPhoto}
-              onClearBatchSelection={() => setSelectedPhotoIds([])}
-              onSyncSelected={() => setSyncOpen(true)}
+              onClearBatchSelection={handleClearBatchSelection}
+              onSyncSelected={handleOpenSync}
               onRemovePhoto={handleRemovePhoto}
-              onImportClick={() => photoInputRef.current?.click()}
+              onImportClick={handleImportClick}
             />
           </div>
         )}
@@ -1865,7 +1976,7 @@ export function StudioEditor() {
         >
           <InspectorPanel
             collapsed={inspectorCollapsed}
-            onToggleCollapse={() => setInspectorCollapsed((c) => !c)}
+            onToggleCollapse={handleToggleInspectorCollapse}
             activeMode={inspectorMode}
             onModeChange={setInspectorMode}
             canRevertMode={Boolean(
@@ -1874,7 +1985,7 @@ export function StudioEditor() {
             onRevertMode={handleRevertInspectorMode}
             onResetMode={handleResetInspectorMode}
             histogram={histogram}
-            layers={activePhoto?.layers ?? []}
+            layers={activePhoto?.layers ?? EMPTY_LAYERS}
             selectedLayer={selectedLayer}
             segmentingZone={segmentingZone}
             providerId={activeProviderId}
@@ -1882,65 +1993,26 @@ export function StudioEditor() {
             onToggleAiMode={handleToggleAiMode}
             showShadowClipping={showShadowClipping}
             showHighlightClipping={showHighlightClipping}
-            onToggleShadowClipping={() => setShowShadowClipping((s) => !s)}
-            onToggleHighlightClipping={() => setShowHighlightClipping((h) => !h)}
+            onToggleShadowClipping={handleToggleShadowClipping}
+            onToggleHighlightClipping={handleToggleHighlightClipping}
             presets={allPresets}
             activePresetId={activePresetId}
             onHoverPreset={setPreviewPreset}
-            onApplyPreset={(preset) => {
-              setPreviewPreset(null);
-              pushModeSnapshot(selectedLayer, "develop", true);
-              pushModeSnapshot(selectedLayer, "color", true);
-              pushModeSnapshot(selectedLayer, "detail", true);
-              handleApplyPreset(preset);
-            }}
+            onApplyPreset={handleApplyPresetStable}
             onSavePreset={handleSavePreset}
             onDeletePreset={handleDeletePreset}
             onUpdateDevelop={handleUpdateDevelop}
-            onUpdateCurveChannel={(ch, pts) => {
-              pushModeSnapshot(selectedLayer, "color");
-              handleUpdateCurveChannel(ch, pts);
-            }}
-            onResetAllCurves={() => {
-              pushModeSnapshot(selectedLayer, "color", true);
-              handleResetAllCurves();
-            }}
-            onUpdateColorWheel={(id, next) => {
-              pushModeSnapshot(selectedLayer, "color");
-              handleUpdateColorWheel(id, next);
-            }}
-            onResetColorWheels={() => {
-              pushModeSnapshot(selectedLayer, "color", true);
-              handleResetColorWheels();
-            }}
-            onUpdateColorEditor={(updater) => {
-              pushModeSnapshot(selectedLayer, "color");
-              handleUpdateColorEditor(updater);
-            }}
-            onResetColorEditor={() => {
-              pushModeSnapshot(selectedLayer, "color", true);
-              handleResetColorEditor();
-            }}
-            onUpdateDetail={(patch) => {
-              pushModeSnapshot(selectedLayer, inspectorMode === "detail" ? "detail" : "develop");
-              handleUpdateDetail(patch);
-            }}
-            onResetDetail={() => {
-              pushModeSnapshot(selectedLayer, inspectorMode === "detail" ? "detail" : "develop", true);
-              handleResetDetail();
-            }}
-            onUpdateEffects={(patch) => {
-              pushModeSnapshot(selectedLayer, "detail");
-              handleUpdateEffects(patch);
-            }}
-            onUpdateZoneParams={(zone, patch) => {
-              pushModeSnapshot(selectedLayer, "masks");
-              handleUpdateZoneParams(zone, patch);
-            }}
-            onResetZone={(zone) => {
-              pushModeSnapshot(selectedLayer, "masks", true);
-              handleResetZone(zone);
-            }}
+            onUpdateCurveChannel={handleUpdateCurveChannelStable}
+            onResetAllCurves={handleResetAllCurvesStable}
+            onUpdateColorWheel={handleUpdateColorWheelStable}
+            onResetColorWheels={handleResetColorWheelsStable}
+            onUpdateColorEditor={handleUpdateColorEditorStable}
+            onResetColorEditor={handleResetColorEditorStable}
+            onUpdateDetail={handleUpdateDetailStable}
+            onResetDetail={handleResetDetailStable}
+            onUpdateEffects={handleUpdateEffectsStable}
+            onUpdateZoneParams={handleUpdateZoneParamsStable}
+            onResetZone={handleResetZoneStable}
             onToggleZoneMaskOverlay={handleToggleZoneMaskOverlay}
             onRunAutoSegment={handleRunAutoSegment}
             onLinkOrCreateZoneLayer={handleLinkOrCreateZoneLayer}

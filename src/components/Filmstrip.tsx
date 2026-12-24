@@ -18,7 +18,7 @@ interface FilmstripProps {
   variant?: "strip" | "grid";
 }
 
-export function Filmstrip({
+function FilmstripInner({
   photos,
   activePhotoId,
   selectedPhotoIds = [],
@@ -302,3 +302,45 @@ export function Filmstrip({
     </div>
   );
 }
+
+function areFilmstripPropsEqual(prev: FilmstripProps, next: FilmstripProps): boolean {
+  if (
+    prev.activePhotoId !== next.activePhotoId ||
+    prev.variant !== next.variant ||
+    prev.onSelectPhoto !== next.onSelectPhoto ||
+    prev.onToggleBatchPhoto !== next.onToggleBatchPhoto ||
+    prev.onClearBatchSelection !== next.onClearBatchSelection ||
+    prev.onSyncSelected !== next.onSyncSelected ||
+    prev.onRemovePhoto !== next.onRemovePhoto ||
+    prev.onImportClick !== next.onImportClick
+  ) {
+    return false;
+  }
+
+  const prevSel = prev.selectedPhotoIds ?? [];
+  const nextSel = next.selectedPhotoIds ?? [];
+  if (prevSel.length !== nextSel.length) return false;
+  for (let i = 0; i < prevSel.length; i++) {
+    if (prevSel[i] !== nextSel[i]) return false;
+  }
+
+  if (prev.photos.length !== next.photos.length) return false;
+  for (let i = 0; i < prev.photos.length; i++) {
+    const a = prev.photos[i];
+    const b = next.photos[i];
+    if (
+      a.id !== b.id ||
+      a.name !== b.name ||
+      a.src !== b.src ||
+      a.syncedFrom !== b.syncedFrom
+    ) {
+      return false;
+    }
+    const aEdited = a.layers.some(isLayerEdited);
+    const bEdited = b.layers.some(isLayerEdited);
+    if (aEdited !== bEdited) return false;
+  }
+  return true;
+}
+
+export const Filmstrip = React.memo(FilmstripInner, areFilmstripPropsEqual);

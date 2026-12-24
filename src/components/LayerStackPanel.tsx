@@ -61,7 +61,7 @@ const LAYER_ICONS: Record<LayerType, React.ComponentType<{ className?: string }>
 
 const CREATE_BUTTONS: LayerType[] = ["color", "skin", "eyes", "clothing", "background"];
 
-export function LayerStackPanel({
+function LayerStackPanelInner({
   layers,
   selectedLayerId,
   brush,
@@ -618,3 +618,55 @@ export function LayerStackPanel({
     </aside>
   );
 }
+
+function areLayerStackPropsEqual(
+  prev: LayerStackPanelProps,
+  next: LayerStackPanelProps
+): boolean {
+  if (
+    prev.selectedLayerId !== next.selectedLayerId ||
+    prev.brush !== next.brush ||
+    prev.hasActivePhoto !== next.hasActivePhoto ||
+    prev.canUndoMask !== next.canUndoMask ||
+    prev.canRedoMask !== next.canRedoMask ||
+    prev.onSelectLayer !== next.onSelectLayer ||
+    prev.onAddLayer !== next.onAddLayer ||
+    prev.onUpdateLayer !== next.onUpdateLayer ||
+    prev.onMoveLayer !== next.onMoveLayer ||
+    prev.onReorderLayers !== next.onReorderLayers ||
+    prev.onDuplicateLayer !== next.onDuplicateLayer ||
+    prev.onDeleteLayer !== next.onDeleteLayer ||
+    prev.onToggleMaskOverlay !== next.onToggleMaskOverlay ||
+    prev.onBrushChange !== next.onBrushChange ||
+    prev.onMaskAction !== next.onMaskAction ||
+    prev.onUndoMask !== next.onUndoMask ||
+    prev.onRedoMask !== next.onRedoMask
+  ) {
+    return false;
+  }
+
+  if (prev.layers.length !== next.layers.length) return false;
+  for (let i = 0; i < prev.layers.length; i++) {
+    const a = prev.layers[i];
+    const b = next.layers[i];
+    if (
+      a.id !== b.id ||
+      a.name !== b.name ||
+      a.type !== b.type ||
+      a.visible !== b.visible ||
+      a.opacity !== b.opacity ||
+      a.blendMode !== b.blendMode ||
+      a.mask.enabled !== b.mask.enabled ||
+      a.mask.overlayVisible !== b.mask.overlayVisible ||
+      a.mask.revision !== b.mask.revision ||
+      (a.mask.feather ?? 0) !== (b.mask.feather ?? 0) ||
+      (a.mask.expand ?? 0) !== (b.mask.expand ?? 0) ||
+      a.mask.dataUrl.length !== b.mask.dataUrl.length
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export const LayerStackPanel = React.memo(LayerStackPanelInner, areLayerStackPropsEqual);

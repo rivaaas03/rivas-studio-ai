@@ -35,7 +35,7 @@ interface TopBarProps {
   onResetSamples: () => void;
 }
 
-export function TopBar({
+export const TopBar = React.memo(function TopBar({
   projectName,
   saveStatus,
   viewMode,
@@ -454,4 +454,4 @@ export function TopBar({
       </div>
     </header>
   );
-}
+});
