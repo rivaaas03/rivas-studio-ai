@@ -129,12 +129,16 @@ function applyDevelopToPixels(data: Uint8ClampedArray, develop: DevelopParams): 
       : 1 + (develop.contrast / 100) * 0.65;
   const hi = develop.highlights / 100;
   const sh = develop.shadows / 100;
+  const whites = (develop.whites ?? 0) / 100;
+  const blacks = (develop.blacks ?? 0) / 100;
   const temp = develop.temperature / 100;
+  const tint = (develop.tint ?? 0) / 100;
+  const vibrance = (develop.vibrance ?? 0) / 100;
   const sat = 1 + develop.saturation / 100;
 
-  const rTemp = 1 + temp * 0.22;
-  const gTemp = 1 + temp * 0.03;
-  const bTemp = 1 - temp * 0.24;
+  const rTemp = 1 + temp * 0.22 + tint * 0.08;
+  const gTemp = 1 + temp * 0.03 - tint * 0.16;
+  const bTemp = 1 - temp * 0.24 + tint * 0.08;
 
   for (let i = 0; i < data.length; i += 4) {
     let r = (data[i] / 255) * expMult;
@@ -165,6 +169,22 @@ function applyDevelopToPixels(data: Uint8ClampedArray, develop: DevelopParams): 
       b += shift;
     }
 
+    if (Math.abs(blacks) > 0.001) {
+      const blackWeight = 1 - smoothstep(0.0, 0.38, luma);
+      const floor = blacks * 0.28 * blackWeight;
+      r += floor;
+      g += floor;
+      b += floor;
+    }
+
+    if (Math.abs(whites) > 0.001) {
+      const whiteWeight = smoothstep(0.55, 1.0, luma);
+      const peak = whites * 0.32 * whiteWeight;
+      r += peak;
+      g += peak;
+      b += peak;
+    }
+
     r *= rTemp;
     g *= gTemp;
     b *= bTemp;
@@ -173,6 +193,22 @@ function applyDevelopToPixels(data: Uint8ClampedArray, develop: DevelopParams): 
       r = (r - 0.5) * contrastFactor + 0.5;
       g = (g - 0.5) * contrastFactor + 0.5;
       b = (b - 0.5) * contrastFactor + 0.5;
+    }
+
+    if (Math.abs(vibrance) > 0.001) {
+      const maxC = Math.max(r, g, b);
+      const minC = Math.min(r, g, b);
+      const satEst = clamp(maxC - minC, 0, 1);
+      // Skin-tone protection (warm red-dominant tones receive gentler boost)
+      const skinGuard = r > g && g > b && r - b < 0.55 ? 0.45 : 1.0;
+      const vibFactor =
+        vibrance >= 0
+          ? 1 + vibrance * (1 - satEst) * 0.85 * skinGuard
+          : 1 + vibrance * (0.4 + 0.6 * satEst) * 0.75;
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      r = l + (r - l) * vibFactor;
+      g = l + (g - l) * vibFactor;
+      b = l + (b - l) * vibFactor;
     }
 
     if (Math.abs(develop.saturation) > 0.1) {

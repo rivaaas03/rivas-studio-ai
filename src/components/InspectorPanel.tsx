@@ -16,10 +16,12 @@ import {
   Palette,
   PanelRightClose,
   PanelRightOpen,
+  Pipette,
   RotateCcw,
   Shirt,
   SlidersHorizontal,
   Sparkles,
+  Undo2,
   UserRound,
   Wand2,
 } from "lucide-react";
@@ -38,6 +40,7 @@ import {
   EditorLayer,
   EffectsParams,
   HistogramData,
+  InspectorMode,
   StudioPreset,
   ZoneId,
   ZoneParamsMap,
@@ -57,6 +60,7 @@ import {
   hasDetailAdjustments,
   hasDevelopAdjustments,
   hasEffectsAdjustments,
+  hasZoneAdjustments,
 } from "@/engine/defaults";
 import { createDefaultCurves } from "@/engine/curveUtils";
 import { Histogram } from "./Histogram";
@@ -68,6 +72,11 @@ import { PresetsPanel } from "./PresetsPanel";
 interface InspectorPanelProps {
   collapsed: boolean;
   onToggleCollapse: () => void;
+  activeMode: InspectorMode;
+  onModeChange: (mode: InspectorMode) => void;
+  canRevertMode: boolean;
+  onRevertMode: (mode: InspectorMode) => void;
+  onResetMode: (mode: InspectorMode) => void;
   histogram: HistogramData | null;
   layers: EditorLayer[];
   selectedLayer: EditorLayer | null;
@@ -81,7 +90,6 @@ interface InspectorPanelProps {
   onSavePreset: (name: string) => void;
   onDeletePreset: (presetId: string) => void;
   onUpdateDevelop: (patch: Partial<DevelopParams>) => void;
-  onResetDevelop: () => void;
   onUpdateCurveChannel: (channel: CurveChannel, points: CurvePoint[]) => void;
   onResetAllCurves: () => void;
   onUpdateColorWheel: (id: ColorWheelId, next: ColorWheelValue) => void;
@@ -91,7 +99,6 @@ interface InspectorPanelProps {
   onUpdateDetail: (patch: Partial<DetailParams>) => void;
   onResetDetail: () => void;
   onUpdateEffects: (patch: Partial<EffectsParams>) => void;
-  onResetEffects: () => void;
   onUpdateZoneParams: <Z extends ZoneId>(
     zone: Z,
     patch: Partial<ZoneParamsMap[Z]>
@@ -103,6 +110,18 @@ interface InspectorPanelProps {
   onSplitSkinLayers: () => void;
 }
 
+const MODE_TABS: {
+  id: InspectorMode;
+  label: string;
+  title: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: "develop", label: "Revelado", title: "Revelado: Balance, Tono y Presencia", icon: SlidersHorizontal },
+  { id: "masks", label: "Máscaras", title: "Máscaras e IA por Zonas (Piel, Ojos, Ropa, Fondo)", icon: Wand2 },
+  { id: "color", label: "Color", title: "Color: Ruedas 3-Way, Curvas y HSL", icon: Disc },
+  { id: "detail", label: "Fílmico", title: "Detalle, Viñeta y Grano Fílmico", icon: Film },
+];
+
 const ZONE_ICONS: Record<ZoneId, React.ComponentType<{ className?: string }>> = {
   skin: Sparkles,
   eyes: Eye,
@@ -112,9 +131,19 @@ const ZONE_ICONS: Record<ZoneId, React.ComponentType<{ className?: string }>> = 
 
 const ZONE_LIST: ZoneId[] = ["skin", "eyes", "clothing", "background"];
 
+// Discreet editorial gradients reserved strictly for Temperatura, Matiz and Saturación
+const GRADIENT_TEMP = "linear-gradient(90deg, #4b7bb8 0%, #3a3a42 50%, #c88d4b 100%)";
+const GRADIENT_TINT = "linear-gradient(90deg, #4c8666 0%, #3a3a42 50%, #a85f8c 100%)";
+const GRADIENT_SAT = "linear-gradient(90deg, #4d4d54 0%, #6c6c73 50%, #bd6b4b 100%)";
+
 export function InspectorPanel({
   collapsed,
   onToggleCollapse,
+  activeMode,
+  onModeChange,
+  canRevertMode,
+  onRevertMode,
+  onResetMode,
   histogram,
   layers,
   selectedLayer,
@@ -128,7 +157,6 @@ export function InspectorPanel({
   onSavePreset,
   onDeletePreset,
   onUpdateDevelop,
-  onResetDevelop,
   onUpdateCurveChannel,
   onResetAllCurves,
   onUpdateColorWheel,
@@ -138,7 +166,6 @@ export function InspectorPanel({
   onUpdateDetail,
   onResetDetail,
   onUpdateEffects,
-  onResetEffects,
   onUpdateZoneParams,
   onResetZone,
   onToggleZoneMaskOverlay,
@@ -147,12 +174,9 @@ export function InspectorPanel({
   onSplitSkinLayers,
 }: InspectorPanelProps) {
   const notifyDrag = useContext(StudioInteractionContext);
-  const [developOpen, setDevelopOpen] = useState(true);
-  const [curvesOpen, setCurvesOpen] = useState(false);
+  const [curvesOpen, setCurvesOpen] = useState(true);
   const [colorWheelsOpen, setColorWheelsOpen] = useState(true);
-  const [colorEditorOpen, setColorEditorOpen] = useState(false);
-  const [detailOpen, setDetailOpen] = useState(false);
-  const [aiOpen, setAiOpen] = useState(true);
+  const [colorEditorOpen, setColorEditorOpen] = useState(true);
   const [expandedZone, setExpandedZone] = useState<ZoneId | null>("skin");
   const [selectedColorRange, setSelectedColorRange] = useState<ColorRangeId>("oranges");
 
@@ -217,16 +241,42 @@ export function InspectorPanel({
     updateRangeField({ hue: 0, saturation: 0, luminance: 0 });
   };
 
-  const developDirty = hasDevelopAdjustments(develop);
+  const balanceDirty =
+    Math.abs(develop.temperature) > 0.1 || Math.abs(develop.tint ?? 0) > 0.1;
+  const toneDirty =
+    Math.abs(develop.exposure) > 0.001 ||
+    Math.abs(develop.contrast) > 0.1 ||
+    Math.abs(develop.highlights) > 0.1 ||
+    Math.abs(develop.shadows) > 0.1 ||
+    Math.abs(develop.whites ?? 0) > 0.1 ||
+    Math.abs(develop.blacks ?? 0) > 0.1;
+  const presenceDirty =
+    Math.abs(detail.structure) > 0.1 ||
+    Math.abs(detail.clarity) > 0.1 ||
+    Math.abs(develop.vibrance ?? 0) > 0.1 ||
+    Math.abs(develop.saturation) > 0.1;
+
+  const developDirty = hasDevelopAdjustments(develop) || hasDetailAdjustments(detail);
   const curvesDirty = hasCurvesAdjustments(curves);
   const colorWheelsDirty = hasColorWheelsAdjustments(colorWheels);
   const colorEditorDirty = hasColorEditorAdjustments(colorEditor);
   const detailDirty = hasDetailAdjustments(detail) || hasEffectsAdjustments(effects);
+  const masksDirty = layers.some((l) => hasZoneAdjustments(l.zoneParams));
+
+  const modeDirtyMap: Record<InspectorMode, boolean> = {
+    develop: developDirty,
+    masks: masksDirty,
+    color: colorWheelsDirty || curvesDirty || colorEditorDirty,
+    detail: detailDirty,
+  };
+
+  const activeModeLabel =
+    MODE_TABS.find((t) => t.id === activeMode)?.label ?? "Revelado";
 
   return (
     <aside className="flex h-full w-full shrink-0 flex-col overflow-x-hidden border-t border-white/[0.08] bg-[#111113] select-none lg:w-[312px] lg:border-l lg:border-t-0">
-      {/* Header */}
-      <div className="flex h-9 items-center justify-between border-b border-white/[0.08] bg-[#18181b] px-3">
+      {/* Layer Context Header */}
+      <div className="flex h-9 shrink-0 items-center justify-between border-b border-white/[0.08] bg-[#18181b] px-3">
         <div className="flex items-center gap-1.5">
           <SlidersHorizontal className="h-3 w-3 text-[#fc5f2b]" />
           <h2 className="text-[11.5px] font-medium tracking-[0.01em] text-[#f4f4f5]">
@@ -271,420 +321,262 @@ export function InspectorPanel({
         </div>
       </div>
 
-      {/* Scrollable flat hairline inspector stack */}
-      <div className="c1-scroll flex-1 overflow-y-auto overflow-x-hidden pb-3 lg:pb-0">
-        <Histogram data={histogram} />
-
-        <PresetsPanel
-          presets={presets}
-          activePresetId={activePresetId}
-          onApplyPreset={onApplyPreset}
-          onSavePreset={onSavePreset}
-          onDeletePreset={onDeletePreset}
-        />
-
-        {/* BLOCK 1: Revelado */}
-        <section className="border-b border-white/[0.08]">
-          <div className="flex h-8 items-center justify-between bg-[#18181b] px-2.5">
+      {/* Lightroom-inspired Mode Icon Bar */}
+      <div
+        role="tablist"
+        aria-label="Modos del inspector"
+        className="grid shrink-0 grid-cols-4 border-b border-white/[0.08] bg-[#141417]"
+      >
+        {MODE_TABS.map((tab) => {
+          const Icon = tab.icon;
+          const active = activeMode === tab.id;
+          const dirty = modeDirtyMap[tab.id];
+          return (
             <button
+              key={tab.id}
               type="button"
-              onClick={() => setDevelopOpen((o) => !o)}
-              className="flex flex-1 items-center gap-1.5 text-left"
+              role="tab"
+              id={`inspector-mode-${tab.id}`}
+              aria-selected={active}
+              title={tab.title}
+              onClick={() => onModeChange(tab.id)}
+              className={`relative flex flex-col items-center justify-center gap-0.5 py-2 transition-colors ${
+                active
+                  ? "bg-[#18181b]/70 text-[#f4f4f5]"
+                  : "text-[#71717a] hover:bg-white/[0.03] hover:text-[#d4d4d8]"
+              }`}
             >
-              {developOpen ? (
-                <ChevronDown className="h-3 w-3 text-[#71717a]" />
-              ) : (
-                <ChevronRight className="h-3 w-3 text-[#71717a]" />
-              )}
-              <span className="text-[11px] font-medium tracking-[0.02em] text-[#e4e4e7]">
-                Revelado
-              </span>
-              {developDirty && (
-                <span className="h-1.5 w-1.5 rounded-full bg-[#fc5f2b]" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={onResetDevelop}
-              title="Restablecer Revelado en la capa activa"
-              className="flex h-5 w-5 items-center justify-center rounded-[7.5px] text-[#71717a] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
-            >
-              <RotateCcw className="h-2.5 w-2.5" />
-            </button>
-          </div>
-
-          {developOpen && (
-            <div className="space-y-1.5 border-t border-white/[0.08] bg-[#111113] px-3 py-2.5">
-              <PrecisionSlider
-                id="dev-exposure"
-                label="Exposición"
-                value={develop.exposure}
-                min={-2}
-                max={2}
-                step={0.05}
-                decimals={2}
-                suffix=" EV"
-                bipolar
-                signed
-                onChange={(v) => onUpdateDevelop({ exposure: v })}
-              />
-              <PrecisionSlider
-                id="dev-contrast"
-                label="Contraste"
-                value={develop.contrast}
-                min={-100}
-                max={100}
-                bipolar
-                signed
-                onChange={(v) => onUpdateDevelop({ contrast: v })}
-              />
-              <PrecisionSlider
-                id="dev-highlights"
-                label="Altas luces"
-                value={develop.highlights}
-                min={-100}
-                max={100}
-                bipolar
-                signed
-                onChange={(v) => onUpdateDevelop({ highlights: v })}
-              />
-              <PrecisionSlider
-                id="dev-shadows"
-                label="Sombras"
-                value={develop.shadows}
-                min={-100}
-                max={100}
-                bipolar
-                signed
-                onChange={(v) => onUpdateDevelop({ shadows: v })}
-              />
-              <PrecisionSlider
-                id="dev-temperature"
-                label="Temperatura"
-                value={develop.temperature}
-                min={-100}
-                max={100}
-                bipolar
-                signed
-                trackGradient="linear-gradient(90deg, #4b7bb8 0%, #3a3a42 50%, #c88d4b 100%)"
-                onChange={(v) => onUpdateDevelop({ temperature: v })}
-              />
-              <PrecisionSlider
-                id="dev-saturation"
-                label="Saturación"
-                value={develop.saturation}
-                min={-100}
-                max={100}
-                bipolar
-                signed
-                onChange={(v) => onUpdateDevelop({ saturation: v })}
-              />
-            </div>
-          )}
-        </section>
-
-        {/* BLOCK 2: Ruedas de Color (3-Way) */}
-        <section className="border-b border-white/[0.08]">
-          <div className="flex h-8 items-center justify-between bg-[#18181b] px-2.5">
-            <button
-              type="button"
-              id="toggle-section-color-wheels"
-              onClick={() => setColorWheelsOpen((o) => !o)}
-              className="flex flex-1 items-center gap-1.5 text-left"
-            >
-              {colorWheelsOpen ? (
-                <ChevronDown className="h-3 w-3 text-[#71717a]" />
-              ) : (
-                <ChevronRight className="h-3 w-3 text-[#71717a]" />
-              )}
-              <Disc className="h-3 w-3 text-[#71717a]" />
-              <span className="text-[11px] font-medium tracking-[0.02em] text-[#e4e4e7]">
-                Ruedas de Color
-              </span>
-              {colorWheelsDirty && (
-                <span className="h-1.5 w-1.5 rounded-full bg-[#fc5f2b]" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={onResetColorWheels}
-              title="Restablecer todas las ruedas cromáticas"
-              className="flex h-5 w-5 items-center justify-center rounded-[7.5px] text-[#71717a] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
-            >
-              <RotateCcw className="h-2.5 w-2.5" />
-            </button>
-          </div>
-
-          {colorWheelsOpen && (
-            <div className="border-t border-white/[0.08] bg-[#111113] px-3 py-2.5">
-              <ColorWheels
-                wheels={colorWheels}
-                onChangeWheel={onUpdateColorWheel}
-                onResetAll={onResetColorWheels}
-                onDragStateChange={notifyDrag ?? undefined}
-              />
-            </div>
-          )}
-        </section>
-
-        {/* BLOCK 3: Curvas */}
-        <section className="border-b border-white/[0.08]">
-          <div className="flex h-8 items-center justify-between bg-[#18181b] px-2.5">
-            <button
-              type="button"
-              id="toggle-section-curves"
-              onClick={() => setCurvesOpen((o) => !o)}
-              className="flex flex-1 items-center gap-1.5 text-left"
-            >
-              {curvesOpen ? (
-                <ChevronDown className="h-3 w-3 text-[#71717a]" />
-              ) : (
-                <ChevronRight className="h-3 w-3 text-[#71717a]" />
-              )}
-              <Activity className="h-3 w-3 text-[#71717a]" />
-              <span className="text-[11px] font-medium tracking-[0.02em] text-[#e4e4e7]">
-                Curvas
-              </span>
-              {curvesDirty && (
-                <span className="h-1.5 w-1.5 rounded-full bg-[#fc5f2b]" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={onResetAllCurves}
-              title="Restablecer todas las curvas"
-              className="flex h-5 w-5 items-center justify-center rounded-[7.5px] text-[#71717a] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
-            >
-              <RotateCcw className="h-2.5 w-2.5" />
-            </button>
-          </div>
-
-          {curvesOpen && (
-            <div className="border-t border-white/[0.08] bg-[#111113] px-3 py-2.5">
-              <CurveEditor
-                curves={curves}
-                histogram={histogram}
-                onChangeChannel={onUpdateCurveChannel}
-                onResetAll={onResetAllCurves}
-              />
-            </div>
-          )}
-        </section>
-
-        {/* BLOCK 4: Color Editor (HSL) */}
-        <section className="border-b border-white/[0.08]">
-          <div className="flex h-8 items-center justify-between bg-[#18181b] px-2.5">
-            <button
-              type="button"
-              id="toggle-section-color-editor"
-              onClick={() => setColorEditorOpen((o) => !o)}
-              className="flex flex-1 items-center gap-1.5 text-left"
-            >
-              {colorEditorOpen ? (
-                <ChevronDown className="h-3 w-3 text-[#71717a]" />
-              ) : (
-                <ChevronRight className="h-3 w-3 text-[#71717a]" />
-              )}
-              <Palette className="h-3 w-3 text-[#71717a]" />
-              <span className="text-[11px] font-medium tracking-[0.02em] text-[#e4e4e7]">
-                Color Editor (HSL)
-              </span>
-              {colorEditorDirty && (
-                <span className="h-1.5 w-1.5 rounded-full bg-[#fc5f2b]" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={onResetColorEditor}
-              title="Restablecer Color Editor"
-              className="flex h-5 w-5 items-center justify-center rounded-[7.5px] text-[#71717a] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
-            >
-              <RotateCcw className="h-2.5 w-2.5" />
-            </button>
-          </div>
-
-          {colorEditorOpen && (
-            <div className="space-y-2 border-t border-white/[0.08] bg-[#111113] px-3 py-2.5">
-              <button
-                type="button"
-                id="btn-skin-tone-mode"
-                onClick={() => {
-                  const nextMode = !colorEditor.skinToneMode;
-                  onUpdateColorEditor((prev) => ({
-                    ...prev,
-                    skinToneMode: nextMode,
-                  }));
-                  if (nextMode) {
-                    setSelectedColorRange("oranges");
-                  }
-                }}
-                className={`flex w-full items-center justify-between rounded-[7.5px] border px-2.5 py-1.5 text-[11px] font-normal transition-colors ${
-                  colorEditor.skinToneMode
-                    ? "border-[#fc5f2b]/70 bg-[#fc5f2b]/14 text-[#f4f4f5]"
-                    : "border-white/[0.08] bg-[#18181b] text-[#a1a1aa] hover:border-white/[0.2] hover:text-[#f4f4f5]"
-                }`}
-              >
-                <span className="flex items-center gap-1.5">
-                  <UserRound className="h-3 w-3 text-[#d2844c]" />
-                  <span>Tono de piel</span>
-                </span>
-                <span className="font-mono text-[10.5px] uppercase text-[#fc5f2b]">
-                  {colorEditor.skinToneMode ? "ON" : "OFF"}
-                </span>
-              </button>
-
-              {colorEditor.skinToneMode && (
-                <PrecisionSlider
-                  id="hsl-skin-uniformity"
-                  label="Uniformidad"
-                  value={colorEditor.skinUniformity}
-                  min={0}
-                  max={100}
-                  suffix="%"
-                  onChange={(v) =>
-                    onUpdateColorEditor((prev) => ({ ...prev, skinUniformity: v }))
-                  }
-                />
-              )}
-
-              <div className="grid grid-cols-7 gap-1">
-                {COLOR_RANGE_META.map((range) => {
-                  const isSelected = selectedColorRange === range.id;
-                  const val = colorEditor.ranges[range.id];
-                  const modified =
-                    val &&
-                    (Math.abs(val.hue) > 0.1 ||
-                      Math.abs(val.saturation) > 0.1 ||
-                      Math.abs(val.luminance) > 0.1);
-                  const mutedInSkin =
-                    colorEditor.skinToneMode &&
-                    range.id !== "reds" &&
-                    range.id !== "oranges" &&
-                    range.id !== "yellows";
-
-                  return (
-                    <button
-                      key={range.id}
-                      type="button"
-                      id={`hsl-range-${range.id}`}
-                      onClick={() => setSelectedColorRange(range.id)}
-                      title={range.label}
-                      className={`relative flex h-6 items-center justify-center rounded-[7.5px] border transition-colors ${
-                        isSelected
-                          ? "border-white/[0.65] bg-[#18181b]"
-                          : "border-white/[0.08] bg-[#18181b]/60 hover:border-white/[0.2]"
-                      } ${mutedInSkin ? "opacity-30" : ""}`}
-                    >
-                      <span
-                        className="h-2.5 w-2.5 rounded-full"
-                        style={{ backgroundColor: range.swatch }}
-                      />
-                      {modified && (
-                        <span className="absolute right-0.5 top-0.5 h-1 w-1 rounded-full bg-[#fc5f2b]" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="flex items-center gap-1.5 text-[#e4e4e7]">
+              <div className="relative flex items-center justify-center">
+                <Icon className={`h-3.5 w-3.5 ${active ? "text-[#fc5f2b]" : ""}`} />
+                {dirty && (
                   <span
-                    className="h-1.5 w-1.5 rounded-full"
-                    style={{ backgroundColor: activeRangeMeta.swatch }}
+                    className={`absolute -right-1.5 -top-0.5 h-1.5 w-1.5 rounded-full ${
+                      active ? "bg-[#fc5f2b]" : "bg-[#fc5f2b]/70"
+                    }`}
                   />
-                  {activeRangeMeta.label}
-                </span>
-                <button
-                  type="button"
-                  onClick={resetActiveRange}
-                  className="text-[10.5px] text-[#71717a] hover:text-[#fc5f2b]"
-                >
-                  Reset
-                </button>
+                )}
               </div>
-
-              <div className="space-y-1.5 border-t border-white/[0.08] pt-2">
-                <PrecisionSlider
-                  id="hsl-hue"
-                  label="Matiz"
-                  value={activeRangeValues.hue}
-                  min={-30}
-                  max={30}
-                  step={1}
-                  suffix="°"
-                  bipolar
-                  signed
-                  onChange={(v) => updateRangeField({ hue: v })}
-                />
-                <PrecisionSlider
-                  id="hsl-sat"
-                  label="Saturación"
-                  value={activeRangeValues.saturation}
-                  min={-100}
-                  max={100}
-                  bipolar
-                  signed
-                  onChange={(v) => updateRangeField({ saturation: v })}
-                />
-                <PrecisionSlider
-                  id="hsl-luma"
-                  label="Luminancia"
-                  value={activeRangeValues.luminance}
-                  min={-100}
-                  max={100}
-                  bipolar
-                  signed
-                  onChange={(v) => updateRangeField({ luminance: v })}
-                />
-              </div>
-            </div>
-          )}
-        </section>
-
-        {/* BLOCK 5: Detalle y Grano */}
-        <section className="border-b border-white/[0.08]">
-          <div className="flex h-8 items-center justify-between bg-[#18181b] px-2.5">
-            <button
-              type="button"
-              id="toggle-section-detail"
-              onClick={() => setDetailOpen((o) => !o)}
-              className="flex flex-1 items-center gap-1.5 text-left"
-            >
-              {detailOpen ? (
-                <ChevronDown className="h-3 w-3 text-[#71717a]" />
-              ) : (
-                <ChevronRight className="h-3 w-3 text-[#71717a]" />
-              )}
-              <Film className="h-3 w-3 text-[#71717a]" />
-              <span className="text-[11px] font-medium tracking-[0.02em] text-[#e4e4e7]">
-                Detalle y Grano
+              <span className="text-[10px] font-medium tracking-[0.01em]">
+                {tab.label}
               </span>
-              {detailDirty && (
-                <span className="h-1.5 w-1.5 rounded-full bg-[#fc5f2b]" />
+              {active && (
+                <span className="absolute inset-x-3 bottom-0 h-[1.5px] rounded-full bg-[#fc5f2b]" />
               )}
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                onResetDetail();
-                onResetEffects();
-              }}
-              title="Restablecer Detalle, Viñeta y Grano"
-              className="flex h-5 w-5 items-center justify-center rounded-[7.5px] text-[#71717a] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
-            >
-              <RotateCcw className="h-2.5 w-2.5" />
-            </button>
-          </div>
+          );
+        })}
+      </div>
 
-          {detailOpen && (
-            <div className="space-y-2.5 border-t border-white/[0.08] bg-[#111113] px-3 py-2.5">
-              <div className="space-y-1.5">
-                <p className="font-mono text-[10px] tracking-[0.06em] text-[#71717a] uppercase">
-                  Micro-contraste
-                </p>
+      {/* Scrollable Active Mode Body */}
+      <div className="c1-scroll flex-1 overflow-y-auto overflow-x-hidden">
+        {/* =======================================================
+            MODE 1: REVELADO (Balance, Tono, Presencia)
+            ======================================================= */}
+        {activeMode === "develop" && (
+          <div>
+            <Histogram data={histogram} />
+
+            <PresetsPanel
+              presets={presets}
+              activePresetId={activePresetId}
+              onApplyPreset={onApplyPreset}
+              onSavePreset={onSavePreset}
+              onDeletePreset={onDeletePreset}
+            />
+
+            {/* Subgroup 1: Balance */}
+            <section className="border-b border-white/[0.08] px-3 py-2.5">
+              <div className="mb-2 flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono text-[10px] font-normal tracking-[0.08em] text-[#a1a1aa] uppercase">
+                    Balance
+                  </span>
+                  {balanceDirty && (
+                    <span className="h-1 w-1 rounded-full bg-[#fc5f2b]" />
+                  )}
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    id="btn-wb-neutral"
+                    onClick={() => onUpdateDevelop({ temperature: 0, tint: 0 })}
+                    title="Equilibrio de blancos neutro (Temperatura y Matiz a 0)"
+                    aria-label="Equilibrio de blancos neutro"
+                    className={`flex h-5 w-5 items-center justify-center rounded-[5px] border transition-colors ${
+                      balanceDirty
+                        ? "border-white/[0.12] bg-[#18181b] text-[#e4e4e7] hover:border-[#fc5f2b]/60 hover:text-[#fc5f2b]"
+                        : "border-transparent text-[#52525b] hover:bg-white/[0.06] hover:text-[#a1a1aa]"
+                    }`}
+                  >
+                    <Pipette className="h-2.5 w-2.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2">
                 <PrecisionSlider
-                  id="detail-clarity"
+                  id="dev-temperature"
+                  label="Temperatura"
+                  value={develop.temperature}
+                  min={-100}
+                  max={100}
+                  bipolar
+                  signed
+                  trackGradient={GRADIENT_TEMP}
+                  onChange={(v) => onUpdateDevelop({ temperature: v })}
+                />
+                <PrecisionSlider
+                  id="dev-tint"
+                  label="Matiz"
+                  value={develop.tint ?? 0}
+                  min={-100}
+                  max={100}
+                  bipolar
+                  signed
+                  trackGradient={GRADIENT_TINT}
+                  onChange={(v) => onUpdateDevelop({ tint: v })}
+                />
+              </div>
+            </section>
+
+            {/* Subgroup 2: Tono */}
+            <section className="border-b border-white/[0.08] px-3 py-2.5">
+              <div className="mb-2 flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono text-[10px] font-normal tracking-[0.08em] text-[#a1a1aa] uppercase">
+                    Tono
+                  </span>
+                  {toneDirty && (
+                    <span className="h-1 w-1 rounded-full bg-[#fc5f2b]" />
+                  )}
+                </div>
+                {toneDirty && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateDevelop({
+                        exposure: 0,
+                        contrast: 0,
+                        highlights: 0,
+                        shadows: 0,
+                        whites: 0,
+                        blacks: 0,
+                      })
+                    }
+                    title="Restablecer Tono"
+                    className="flex h-5 w-5 items-center justify-center rounded-[5px] text-[#71717a] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
+                  >
+                    <RotateCcw className="h-2.5 w-2.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <PrecisionSlider
+                  id="dev-exposure"
+                  label="Exposición"
+                  value={develop.exposure}
+                  min={-2}
+                  max={2}
+                  step={0.05}
+                  decimals={2}
+                  suffix=" EV"
+                  bipolar
+                  signed
+                  onChange={(v) => onUpdateDevelop({ exposure: v })}
+                />
+                <PrecisionSlider
+                  id="dev-contrast"
+                  label="Contraste"
+                  value={develop.contrast}
+                  min={-100}
+                  max={100}
+                  bipolar
+                  signed
+                  onChange={(v) => onUpdateDevelop({ contrast: v })}
+                />
+                <PrecisionSlider
+                  id="dev-highlights"
+                  label="Altas luces"
+                  value={develop.highlights}
+                  min={-100}
+                  max={100}
+                  bipolar
+                  signed
+                  onChange={(v) => onUpdateDevelop({ highlights: v })}
+                />
+                <PrecisionSlider
+                  id="dev-shadows"
+                  label="Sombras"
+                  value={develop.shadows}
+                  min={-100}
+                  max={100}
+                  bipolar
+                  signed
+                  onChange={(v) => onUpdateDevelop({ shadows: v })}
+                />
+                <PrecisionSlider
+                  id="dev-whites"
+                  label="Blancos"
+                  value={develop.whites ?? 0}
+                  min={-100}
+                  max={100}
+                  bipolar
+                  signed
+                  onChange={(v) => onUpdateDevelop({ whites: v })}
+                />
+                <PrecisionSlider
+                  id="dev-blacks"
+                  label="Negros"
+                  value={develop.blacks ?? 0}
+                  min={-100}
+                  max={100}
+                  bipolar
+                  signed
+                  onChange={(v) => onUpdateDevelop({ blacks: v })}
+                />
+              </div>
+            </section>
+
+            {/* Subgroup 3: Presencia */}
+            <section className="px-3 py-2.5">
+              <div className="mb-2 flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono text-[10px] font-normal tracking-[0.08em] text-[#a1a1aa] uppercase">
+                    Presencia
+                  </span>
+                  {presenceDirty && (
+                    <span className="h-1 w-1 rounded-full bg-[#fc5f2b]" />
+                  )}
+                </div>
+                {presenceDirty && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdateDetail({ structure: 0, clarity: 0 });
+                      onUpdateDevelop({ vibrance: 0, saturation: 0 });
+                    }}
+                    title="Restablecer Presencia"
+                    className="flex h-5 w-5 items-center justify-center rounded-[5px] text-[#71717a] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
+                  >
+                    <RotateCcw className="h-2.5 w-2.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <PrecisionSlider
+                  id="dev-texture"
+                  label="Textura"
+                  value={detail.structure}
+                  min={-100}
+                  max={100}
+                  bipolar
+                  signed
+                  onChange={(v) => onUpdateDetail({ structure: v })}
+                />
+                <PrecisionSlider
+                  id="dev-clarity"
                   label="Claridad"
                   value={detail.clarity}
                   min={-100}
@@ -694,103 +586,60 @@ export function InspectorPanel({
                   onChange={(v) => onUpdateDetail({ clarity: v })}
                 />
                 <PrecisionSlider
-                  id="detail-structure"
-                  label="Estructura"
-                  value={detail.structure}
-                  min={-100}
-                  max={100}
-                  bipolar
-                  signed
-                  onChange={(v) => onUpdateDetail({ structure: v })}
-                />
-              </div>
-
-              <div className="space-y-1.5 border-t border-white/[0.08] pt-2">
-                <p className="font-mono text-[10px] tracking-[0.06em] text-[#71717a] uppercase">
-                  Viñeta
-                </p>
-                <PrecisionSlider
-                  id="fx-vignette-amount"
+                  id="dev-vibrance"
                   label="Intensidad"
-                  value={effects.vignetteAmount}
+                  value={develop.vibrance ?? 0}
                   min={-100}
                   max={100}
                   bipolar
                   signed
-                  onChange={(v) => onUpdateEffects({ vignetteAmount: v })}
+                  onChange={(v) => onUpdateDevelop({ vibrance: v })}
                 />
                 <PrecisionSlider
-                  id="fx-vignette-feather"
-                  label="Pluma"
-                  value={effects.vignetteFeather}
-                  min={0}
+                  id="dev-saturation"
+                  label="Saturación"
+                  value={develop.saturation}
+                  min={-100}
                   max={100}
-                  defaultValue={55}
-                  suffix="%"
-                  onChange={(v) => onUpdateEffects({ vignetteFeather: v })}
-                />
-                <PrecisionSlider
-                  id="fx-vignette-midpoint"
-                  label="Punto medio"
-                  value={effects.vignetteMidpoint}
-                  min={0}
-                  max={100}
-                  defaultValue={48}
-                  suffix="%"
-                  onChange={(v) => onUpdateEffects({ vignetteMidpoint: v })}
+                  bipolar
+                  signed
+                  trackGradient={GRADIENT_SAT}
+                  onChange={(v) => onUpdateDevelop({ saturation: v })}
                 />
               </div>
+            </section>
+          </div>
+        )}
 
-              <div className="space-y-1.5 border-t border-white/[0.08] pt-2">
-                <p className="font-mono text-[10px] tracking-[0.06em] text-[#71717a] uppercase">
-                  Grano fílmico
+        {/* =======================================================
+            MODE 2: MÁSCARAS / PIEL (IA por Zonas)
+            ======================================================= */}
+        {activeMode === "masks" && (
+          <div>
+            {/* Compact AI segmentation provider switcher */}
+            <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] bg-[#141417] px-3 py-2">
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-[#e4e4e7]">Motor de máscaras</p>
+                <p className="truncate font-mono text-[10px] tracking-[-0.006em] text-[#71717a]">
+                  {providerId}
                 </p>
-                <PrecisionSlider
-                  id="fx-grain-amount"
-                  label="Cantidad"
-                  value={effects.grainAmount}
-                  min={0}
-                  max={100}
-                  suffix="%"
-                  onChange={(v) => onUpdateEffects({ grainAmount: v })}
-                />
-                <PrecisionSlider
-                  id="fx-grain-size"
-                  label="Tamaño"
-                  value={effects.grainSize}
-                  min={0}
-                  max={100}
-                  defaultValue={32}
-                  suffix="%"
-                  onChange={(v) => onUpdateEffects({ grainSize: v })}
-                />
               </div>
+              <button
+                type="button"
+                id="btn-toggle-ai-provider"
+                onClick={onToggleAiMode}
+                title="Alternar entre segmentación real MediaPipe Tasks Vision y modo offline local"
+                className={`shrink-0 rounded-[7.5px] border px-2 py-0.5 font-mono text-[10px] uppercase transition-colors ${
+                  aiMode === "mediapipe"
+                    ? "border-[#fc5f2b]/55 bg-[#fc5f2b]/14 text-[#fc5f2b]"
+                    : "border-white/[0.08] bg-[#111113] text-[#a1a1aa] hover:text-[#f4f4f5]"
+                }`}
+              >
+                {aiMode === "mediapipe" ? "MediaPipe" : "Local"}
+              </button>
             </div>
-          )}
-        </section>
 
-        {/* BLOCK 6: IA por Zonas */}
-        <section className="border-b border-white/[0.08]">
-          <button
-            type="button"
-            onClick={() => setAiOpen((o) => !o)}
-            className="flex h-8 w-full items-center justify-between bg-[#18181b] px-2.5 text-left"
-          >
-            <span className="flex items-center gap-1.5">
-              {aiOpen ? (
-                <ChevronDown className="h-3 w-3 text-[#71717a]" />
-              ) : (
-                <ChevronRight className="h-3 w-3 text-[#71717a]" />
-              )}
-              <Wand2 className="h-3 w-3 text-[#71717a]" />
-              <span className="text-[11px] font-medium tracking-[0.02em] text-[#e4e4e7]">
-                IA por Zonas
-              </span>
-            </span>
-          </button>
-
-          {aiOpen && (
-            <div className="divide-y divide-white/[0.06] border-t border-white/[0.08]">
+            <div className="divide-y divide-white/[0.06]">
               {ZONE_LIST.map((zone) => {
                 const meta = LAYER_TYPE_META[zone];
                 const Icon = ZONE_ICONS[zone];
@@ -825,12 +674,17 @@ export function InspectorPanel({
 
                 return (
                   <div key={zone} className="bg-[#111113]">
-                    <div className="flex h-8 items-center gap-1.5 px-2.5 hover:bg-[#18181b]/70">
+                    <div className="flex h-9 items-center gap-1.5 px-3 hover:bg-[#18181b]/70">
                       <button
                         type="button"
                         onClick={() => setExpandedZone(isExpanded ? null : zone)}
                         className="flex flex-1 items-center gap-2 text-left"
                       >
+                        {isExpanded ? (
+                          <ChevronDown className="h-3 w-3 text-[#71717a]" />
+                        ) : (
+                          <ChevronRight className="h-3 w-3 text-[#71717a]" />
+                        )}
                         <Icon className="h-3 w-3 text-[#a1a1aa]" />
                         <span className="text-[11.5px] font-normal tracking-[-0.005em] text-[#e4e4e7]">
                           {meta.label}
@@ -863,7 +717,7 @@ export function InspectorPanel({
                     </div>
 
                     {isExpanded && (
-                      <div className="space-y-2 border-t border-white/[0.06] bg-[#111113] px-3 py-2.5">
+                      <div className="space-y-2.5 border-t border-white/[0.06] bg-[#111113] px-3 py-2.5">
                         {zone === "skin" && (
                           <>
                             <div className="space-y-1.5">
@@ -947,7 +801,7 @@ export function InspectorPanel({
                                 defaultValue={0}
                                 bipolar
                                 signed
-                                trackGradient="linear-gradient(90deg, #4b7bb8 0%, #3a3a42 50%, #c88d4b 100%)"
+                                trackGradient={GRADIENT_TEMP}
                                 onChange={(v) =>
                                   onUpdateZoneParams("skin", { localTemp: v })
                                 }
@@ -1146,27 +1000,446 @@ export function InspectorPanel({
                 );
               })}
             </div>
-          )}
-        </section>
+          </div>
+        )}
+
+        {/* =======================================================
+            MODE 3: COLOR / RUEDAS (3-Way Wheels, Curvas, HSL)
+            ======================================================= */}
+        {activeMode === "color" && (
+          <div>
+            {/* Ruedas de Color (3-Way) */}
+            <section className="border-b border-white/[0.08]">
+              <div className="flex h-8 items-center justify-between bg-[#18181b] px-3">
+                <button
+                  type="button"
+                  id="toggle-section-color-wheels"
+                  onClick={() => setColorWheelsOpen((o) => !o)}
+                  className="flex flex-1 items-center gap-1.5 text-left"
+                >
+                  {colorWheelsOpen ? (
+                    <ChevronDown className="h-3 w-3 text-[#71717a]" />
+                  ) : (
+                    <ChevronRight className="h-3 w-3 text-[#71717a]" />
+                  )}
+                  <Disc className="h-3 w-3 text-[#71717a]" />
+                  <span className="text-[11px] font-medium tracking-[0.02em] text-[#e4e4e7]">
+                    Ruedas de Color
+                  </span>
+                  {colorWheelsDirty && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#fc5f2b]" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={onResetColorWheels}
+                  title="Restablecer todas las ruedas cromáticas"
+                  className="flex h-5 w-5 items-center justify-center rounded-[7.5px] text-[#71717a] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
+                >
+                  <RotateCcw className="h-2.5 w-2.5" />
+                </button>
+              </div>
+
+              {colorWheelsOpen && (
+                <div className="border-t border-white/[0.08] bg-[#111113] px-3 py-2.5">
+                  <ColorWheels
+                    wheels={colorWheels}
+                    onChangeWheel={onUpdateColorWheel}
+                    onResetAll={onResetColorWheels}
+                    onDragStateChange={notifyDrag ?? undefined}
+                  />
+                </div>
+              )}
+            </section>
+
+            {/* Curvas */}
+            <section className="border-b border-white/[0.08]">
+              <div className="flex h-8 items-center justify-between bg-[#18181b] px-3">
+                <button
+                  type="button"
+                  id="toggle-section-curves"
+                  onClick={() => setCurvesOpen((o) => !o)}
+                  className="flex flex-1 items-center gap-1.5 text-left"
+                >
+                  {curvesOpen ? (
+                    <ChevronDown className="h-3 w-3 text-[#71717a]" />
+                  ) : (
+                    <ChevronRight className="h-3 w-3 text-[#71717a]" />
+                  )}
+                  <Activity className="h-3 w-3 text-[#71717a]" />
+                  <span className="text-[11px] font-medium tracking-[0.02em] text-[#e4e4e7]">
+                    Curvas
+                  </span>
+                  {curvesDirty && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#fc5f2b]" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={onResetAllCurves}
+                  title="Restablecer todas las curvas"
+                  className="flex h-5 w-5 items-center justify-center rounded-[7.5px] text-[#71717a] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
+                >
+                  <RotateCcw className="h-2.5 w-2.5" />
+                </button>
+              </div>
+
+              {curvesOpen && (
+                <div className="border-t border-white/[0.08] bg-[#111113] px-3 py-2.5">
+                  <CurveEditor
+                    curves={curves}
+                    histogram={histogram}
+                    onChangeChannel={onUpdateCurveChannel}
+                    onResetAll={onResetAllCurves}
+                  />
+                </div>
+              )}
+            </section>
+
+            {/* Color Editor (HSL) */}
+            <section className="border-b border-white/[0.08]">
+              <div className="flex h-8 items-center justify-between bg-[#18181b] px-3">
+                <button
+                  type="button"
+                  id="toggle-section-color-editor"
+                  onClick={() => setColorEditorOpen((o) => !o)}
+                  className="flex flex-1 items-center gap-1.5 text-left"
+                >
+                  {colorEditorOpen ? (
+                    <ChevronDown className="h-3 w-3 text-[#71717a]" />
+                  ) : (
+                    <ChevronRight className="h-3 w-3 text-[#71717a]" />
+                  )}
+                  <Palette className="h-3 w-3 text-[#71717a]" />
+                  <span className="text-[11px] font-medium tracking-[0.02em] text-[#e4e4e7]">
+                    Color Editor (HSL)
+                  </span>
+                  {colorEditorDirty && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#fc5f2b]" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={onResetColorEditor}
+                  title="Restablecer Color Editor"
+                  className="flex h-5 w-5 items-center justify-center rounded-[7.5px] text-[#71717a] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
+                >
+                  <RotateCcw className="h-2.5 w-2.5" />
+                </button>
+              </div>
+
+              {colorEditorOpen && (
+                <div className="space-y-2 border-t border-white/[0.08] bg-[#111113] px-3 py-2.5">
+                  <button
+                    type="button"
+                    id="btn-skin-tone-mode"
+                    onClick={() => {
+                      const nextMode = !colorEditor.skinToneMode;
+                      onUpdateColorEditor((prev) => ({
+                        ...prev,
+                        skinToneMode: nextMode,
+                      }));
+                      if (nextMode) {
+                        setSelectedColorRange("oranges");
+                      }
+                    }}
+                    className={`flex w-full items-center justify-between rounded-[7.5px] border px-2.5 py-1.5 text-[11px] font-normal transition-colors ${
+                      colorEditor.skinToneMode
+                        ? "border-[#fc5f2b]/70 bg-[#fc5f2b]/14 text-[#f4f4f5]"
+                        : "border-white/[0.08] bg-[#18181b] text-[#a1a1aa] hover:border-white/[0.2] hover:text-[#f4f4f5]"
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <UserRound className="h-3 w-3 text-[#d2844c]" />
+                      <span>Tono de piel</span>
+                    </span>
+                    <span className="font-mono text-[10.5px] uppercase text-[#fc5f2b]">
+                      {colorEditor.skinToneMode ? "ON" : "OFF"}
+                    </span>
+                  </button>
+
+                  {colorEditor.skinToneMode && (
+                    <PrecisionSlider
+                      id="hsl-skin-uniformity"
+                      label="Uniformidad"
+                      value={colorEditor.skinUniformity}
+                      min={0}
+                      max={100}
+                      suffix="%"
+                      onChange={(v) =>
+                        onUpdateColorEditor((prev) => ({ ...prev, skinUniformity: v }))
+                      }
+                    />
+                  )}
+
+                  <div className="grid grid-cols-7 gap-1">
+                    {COLOR_RANGE_META.map((range) => {
+                      const isSelected = selectedColorRange === range.id;
+                      const val = colorEditor.ranges[range.id];
+                      const modified =
+                        val &&
+                        (Math.abs(val.hue) > 0.1 ||
+                          Math.abs(val.saturation) > 0.1 ||
+                          Math.abs(val.luminance) > 0.1);
+                      const mutedInSkin =
+                        colorEditor.skinToneMode &&
+                        range.id !== "reds" &&
+                        range.id !== "oranges" &&
+                        range.id !== "yellows";
+
+                      return (
+                        <button
+                          key={range.id}
+                          type="button"
+                          id={`hsl-range-${range.id}`}
+                          onClick={() => setSelectedColorRange(range.id)}
+                          title={range.label}
+                          className={`relative flex h-6 items-center justify-center rounded-[7.5px] border transition-colors ${
+                            isSelected
+                              ? "border-white/[0.65] bg-[#18181b]"
+                              : "border-white/[0.08] bg-[#18181b]/60 hover:border-white/[0.2]"
+                          } ${mutedInSkin ? "opacity-30" : ""}`}
+                        >
+                          <span
+                            className="h-2.5 w-2.5 rounded-full"
+                            style={{ backgroundColor: range.swatch }}
+                          />
+                          {modified && (
+                            <span className="absolute right-0.5 top-0.5 h-1 w-1 rounded-full bg-[#fc5f2b]" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="flex items-center gap-1.5 text-[#e4e4e7]">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: activeRangeMeta.swatch }}
+                      />
+                      {activeRangeMeta.label}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={resetActiveRange}
+                      className="text-[10.5px] text-[#71717a] hover:text-[#fc5f2b]"
+                    >
+                      Reset
+                    </button>
+                  </div>
+
+                  <div className="space-y-1.5 border-t border-white/[0.08] pt-2">
+                    <PrecisionSlider
+                      id="hsl-hue"
+                      label="Matiz"
+                      value={activeRangeValues.hue}
+                      min={-30}
+                      max={30}
+                      step={1}
+                      suffix="°"
+                      bipolar
+                      signed
+                      onChange={(v) => updateRangeField({ hue: v })}
+                    />
+                    <PrecisionSlider
+                      id="hsl-sat"
+                      label="Saturación"
+                      value={activeRangeValues.saturation}
+                      min={-100}
+                      max={100}
+                      bipolar
+                      signed
+                      onChange={(v) => updateRangeField({ saturation: v })}
+                    />
+                    <PrecisionSlider
+                      id="hsl-luma"
+                      label="Luminancia"
+                      value={activeRangeValues.luminance}
+                      min={-100}
+                      max={100}
+                      bipolar
+                      signed
+                      onChange={(v) => updateRangeField({ luminance: v })}
+                    />
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {/* =======================================================
+            MODE 4: DETALLE / FÍLMICO (Micro-contraste, Viñeta, Grano)
+            ======================================================= */}
+        {activeMode === "detail" && (
+          <div>
+            <section className="border-b border-white/[0.08] px-3 py-2.5">
+              <div className="mb-2 flex items-center justify-between">
+                <p className="font-mono text-[10px] tracking-[0.08em] text-[#a1a1aa] uppercase">
+                  Micro-contraste
+                </p>
+                {hasDetailAdjustments(detail) && (
+                  <button
+                    type="button"
+                    onClick={onResetDetail}
+                    title="Restablecer Micro-contraste"
+                    className="flex h-5 w-5 items-center justify-center rounded-[5px] text-[#71717a] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
+                  >
+                    <RotateCcw className="h-2.5 w-2.5" />
+                  </button>
+                )}
+              </div>
+              <div className="space-y-2">
+                <PrecisionSlider
+                  id="detail-clarity"
+                  label="Claridad"
+                  value={detail.clarity}
+                  min={-100}
+                  max={100}
+                  bipolar
+                  signed
+                  onChange={(v) => onUpdateDetail({ clarity: v })}
+                />
+                <PrecisionSlider
+                  id="detail-structure"
+                  label="Estructura"
+                  value={detail.structure}
+                  min={-100}
+                  max={100}
+                  bipolar
+                  signed
+                  onChange={(v) => onUpdateDetail({ structure: v })}
+                />
+              </div>
+            </section>
+
+            <section className="border-b border-white/[0.08] px-3 py-2.5">
+              <div className="mb-2 flex items-center justify-between">
+                <p className="font-mono text-[10px] tracking-[0.08em] text-[#a1a1aa] uppercase">
+                  Viñeta
+                </p>
+                {Math.abs(effects.vignetteAmount) > 0.1 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateEffects({
+                        vignetteAmount: DEFAULT_EFFECTS.vignetteAmount,
+                        vignetteFeather: DEFAULT_EFFECTS.vignetteFeather,
+                        vignetteMidpoint: DEFAULT_EFFECTS.vignetteMidpoint,
+                      })
+                    }
+                    title="Restablecer Viñeta"
+                    className="flex h-5 w-5 items-center justify-center rounded-[5px] text-[#71717a] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
+                  >
+                    <RotateCcw className="h-2.5 w-2.5" />
+                  </button>
+                )}
+              </div>
+              <div className="space-y-2">
+                <PrecisionSlider
+                  id="fx-vignette-amount"
+                  label="Intensidad"
+                  value={effects.vignetteAmount}
+                  min={-100}
+                  max={100}
+                  bipolar
+                  signed
+                  onChange={(v) => onUpdateEffects({ vignetteAmount: v })}
+                />
+                <PrecisionSlider
+                  id="fx-vignette-feather"
+                  label="Pluma"
+                  value={effects.vignetteFeather}
+                  min={0}
+                  max={100}
+                  defaultValue={55}
+                  suffix="%"
+                  onChange={(v) => onUpdateEffects({ vignetteFeather: v })}
+                />
+                <PrecisionSlider
+                  id="fx-vignette-midpoint"
+                  label="Punto medio"
+                  value={effects.vignetteMidpoint}
+                  min={0}
+                  max={100}
+                  defaultValue={48}
+                  suffix="%"
+                  onChange={(v) => onUpdateEffects({ vignetteMidpoint: v })}
+                />
+              </div>
+            </section>
+
+            <section className="px-3 py-2.5">
+              <div className="mb-2 flex items-center justify-between">
+                <p className="font-mono text-[10px] tracking-[0.08em] text-[#a1a1aa] uppercase">
+                  Grano fílmico
+                </p>
+                {effects.grainAmount > 0.1 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateEffects({
+                        grainAmount: DEFAULT_EFFECTS.grainAmount,
+                        grainSize: DEFAULT_EFFECTS.grainSize,
+                      })
+                    }
+                    title="Restablecer Grano fílmico"
+                    className="flex h-5 w-5 items-center justify-center rounded-[5px] text-[#71717a] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
+                  >
+                    <RotateCcw className="h-2.5 w-2.5" />
+                  </button>
+                )}
+              </div>
+              <div className="space-y-2">
+                <PrecisionSlider
+                  id="fx-grain-amount"
+                  label="Cantidad"
+                  value={effects.grainAmount}
+                  min={0}
+                  max={100}
+                  suffix="%"
+                  onChange={(v) => onUpdateEffects({ grainAmount: v })}
+                />
+                <PrecisionSlider
+                  id="fx-grain-size"
+                  label="Tamaño"
+                  value={effects.grainSize}
+                  min={0}
+                  max={100}
+                  defaultValue={32}
+                  suffix="%"
+                  onChange={(v) => onUpdateEffects({ grainSize: v })}
+                />
+              </div>
+            </section>
+          </div>
+        )}
       </div>
 
-      {/* Footer AI provider switch */}
-      <div className="flex h-8 items-center justify-between gap-2 border-t border-white/[0.08] bg-[#18181b] px-3">
-        <span className="truncate font-mono text-[10.5px] tracking-[-0.006em] text-[#71717a]">
-          {providerId}
-        </span>
+      {/* Fixed Bottom Footer: Anterior / Restaurar (synced with history & JSON sidecar) */}
+      <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-white/[0.08] bg-[#18181b] px-3 py-2">
         <button
           type="button"
-          id="btn-toggle-ai-provider"
-          onClick={onToggleAiMode}
-          title="Alternar entre segmentación real MediaPipe Tasks Vision y modo offline local"
-          className={`shrink-0 rounded-[7.5px] border px-2 py-0.5 font-mono text-[10px] uppercase transition-colors ${
-            aiMode === "mediapipe"
-              ? "border-[#fc5f2b]/55 bg-[#fc5f2b]/14 text-[#fc5f2b]"
-              : "border-white/[0.08] bg-[#111113] text-[#a1a1aa] hover:text-[#f4f4f5]"
-          }`}
+          id="btn-inspector-previous"
+          disabled={!selectedLayer || !canRevertMode}
+          onClick={() => onRevertMode(activeMode)}
+          title={`Volver al estado previo en ${activeModeLabel}`}
+          className="studio-press flex h-7 items-center justify-center gap-1.5 rounded-[7.5px] border border-white/[0.08] bg-[#111113] text-[11.5px] font-normal tracking-[-0.005em] text-[#e4e4e7] transition-colors hover:border-white/[0.2] hover:text-white disabled:opacity-35"
         >
-          {aiMode === "mediapipe" ? "MediaPipe" : "Local"}
+          <Undo2 className="h-3 w-3 text-[#a1a1aa]" />
+          <span>Anterior</span>
+        </button>
+        <button
+          type="button"
+          id="btn-inspector-reset-mode"
+          disabled={!selectedLayer || !modeDirtyMap[activeMode]}
+          onClick={() => onResetMode(activeMode)}
+          title={`Restaurar todos los ajustes de ${activeModeLabel}`}
+          className="studio-press flex h-7 items-center justify-center gap-1.5 rounded-[7.5px] border border-white/[0.08] bg-[#111113] text-[11.5px] font-normal tracking-[-0.005em] text-[#e4e4e7] transition-colors hover:border-[#fc5f2b]/55 hover:text-[#fc5f2b] disabled:opacity-35"
+        >
+          <RotateCcw className="h-3 w-3" />
+          <span>Restaurar</span>
         </button>
       </div>
     </aside>

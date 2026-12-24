@@ -15,6 +15,7 @@ import {
   EffectsParams,
   ExportFormat,
   HistogramData,
+  InspectorMode,
   LayerType,
   PhotoAsset,
   StudioPreset,
@@ -103,6 +104,8 @@ export function StudioEditor() {
   const [viewMode, setViewMode] = useState<ViewMode>("split");
   const [splitPosition, setSplitPosition] = useState(50);
   const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
+  const [inspectorMode, setInspectorMode] = useState<InspectorMode>("develop");
+  const [modeHistoryMeta, setModeHistoryMeta] = useState<Record<string, boolean>>({});
   const [mobileTab, setMobileTab] = useState<"adjust" | "layers" | "sessions">("adjust");
   const [histogram, setHistogram] = useState<HistogramData | null>(null);
   const [brush, setBrush] = useState<BrushToolState>(DEFAULT_BRUSH);
@@ -131,6 +134,9 @@ export function StudioEditor() {
   const maskHistoryRef = useRef<
     Map<string, { undo: string[]; redo: string[] }>
   >(new Map());
+  // Per-(layerId:inspectorMode) previous-state stacks for Anterior / Restaurar footer actions
+  const modeHistoryRef = useRef<Map<string, EditorLayer[]>>(new Map());
+  const lastModePushRef = useRef<{ key: string; ts: number } | null>(null);
   const allPresets = useMemo(
     () => [...customPresets, ...BUILTIN_PRESETS],
     [customPresets]
@@ -554,9 +560,135 @@ export function StudioEditor() {
     }));
   }, [handleUpdateLayer, selectedLayer]);
 
+  const cloneLayerSnapshot = useCallback((l: EditorLayer): EditorLayer => {
+    return {
+      ...l,
+      develop: { ...l.develop },
+      curves: cloneCurves(l.curves),
+      colorWheels: cloneColorWheels(l.colorWheels),
+      colorEditor: cloneColorEditor(l.colorEditor),
+      detail: { ...DEFAULT_DETAIL, ...(l.detail ?? {}) },
+      effects: { ...DEFAULT_EFFECTS, ...(l.effects ?? {}) },
+      zoneParams: {
+        skin: { ...l.zoneParams.skin },
+        eyes: { ...l.zoneParams.eyes },
+        clothing: { ...l.zoneParams.clothing },
+        background: { ...l.zoneParams.background },
+      },
+    };
+  }, []);
+
+  const pushModeSnapshot = useCallback(
+    (layer: EditorLayer | null | undefined, mode: InspectorMode, force = false) => {
+      if (!layer) return;
+      const key = `${layer.id}:${mode}`;
+      const now = performance.now();
+      if (
+        !force &&
+        lastModePushRef.current &&
+        lastModePushRef.current.key === key &&
+        now - lastModePushRef.current.ts < 450
+      ) {
+        lastModePushRef.current = { key, ts: now };
+        return;
+      }
+      lastModePushRef.current = { key, ts: now };
+      const stack = modeHistoryRef.current.get(key) ?? [];
+      const nextStack = [...stack.slice(-15), cloneLayerSnapshot(layer)];
+      modeHistoryRef.current.set(key, nextStack);
+      setModeHistoryMeta((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+    },
+    [cloneLayerSnapshot]
+  );
+
+  const handleRevertInspectorMode = useCallback(
+    (mode: InspectorMode) => {
+      if (!selectedLayer) return;
+      const key = `${selectedLayer.id}:${mode}`;
+      const stack = modeHistoryRef.current.get(key);
+      if (!stack || stack.length === 0) return;
+      const snap = stack[stack.length - 1];
+      const remaining = stack.slice(0, -1);
+      modeHistoryRef.current.set(key, remaining);
+      lastModePushRef.current = null;
+      setModeHistoryMeta((prev) => ({ ...prev, [key]: remaining.length > 0 }));
+
+      handleUpdateLayer(selectedLayer.id, (l) => {
+        if (mode === "develop") {
+          return { ...l, develop: { ...snap.develop }, detail: { ...snap.detail } };
+        }
+        if (mode === "color") {
+          return {
+            ...l,
+            colorWheels: cloneColorWheels(snap.colorWheels),
+            curves: cloneCurves(snap.curves),
+            colorEditor: cloneColorEditor(snap.colorEditor),
+          };
+        }
+        if (mode === "detail") {
+          return { ...l, detail: { ...snap.detail }, effects: { ...snap.effects } };
+        }
+        return {
+          ...l,
+          zoneParams: {
+            skin: { ...snap.zoneParams.skin },
+            eyes: { ...snap.zoneParams.eyes },
+            clothing: { ...snap.zoneParams.clothing },
+            background: { ...snap.zoneParams.background },
+          },
+        };
+      });
+      pushToast("Estado anterior restaurado.", "info");
+    },
+    [handleUpdateLayer, pushToast, selectedLayer]
+  );
+
+  const handleResetInspectorMode = useCallback(
+    (mode: InspectorMode) => {
+      if (!selectedLayer) return;
+      pushModeSnapshot(selectedLayer, mode, true);
+      if (mode === "develop") {
+        handleUpdateLayer(selectedLayer.id, (l) => ({
+          ...l,
+          develop: { ...DEFAULT_DEVELOP },
+          detail: { ...DEFAULT_DETAIL },
+        }));
+        pushToast("Revelado restaurado a neutro.", "info");
+      } else if (mode === "color") {
+        handleUpdateLayer(selectedLayer.id, (l) => ({
+          ...l,
+          colorWheels: createDefaultColorWheels(),
+          curves: createDefaultCurves(),
+          colorEditor: createDefaultColorEditor(),
+        }));
+        pushToast("Color, curvas y ruedas restaurados.", "info");
+      } else if (mode === "detail") {
+        handleUpdateLayer(selectedLayer.id, (l) => ({
+          ...l,
+          detail: { ...DEFAULT_DETAIL },
+          effects: { ...DEFAULT_EFFECTS },
+        }));
+        pushToast("Detalle, viñeta y grano restaurados.", "info");
+      } else {
+        handleUpdateLayer(selectedLayer.id, (l) => ({
+          ...l,
+          zoneParams: {
+            skin: { ...DEFAULT_ZONE_PARAMS.skin },
+            eyes: { ...DEFAULT_ZONE_PARAMS.eyes },
+            clothing: { ...DEFAULT_ZONE_PARAMS.clothing },
+            background: { ...DEFAULT_ZONE_PARAMS.background },
+          },
+        }));
+        pushToast("Ajustes de IA de la capa restaurados.", "info");
+      }
+    },
+    [handleUpdateLayer, pushModeSnapshot, pushToast, selectedLayer]
+  );
+
   // Inspector: Develop & Color
   const handleUpdateDevelop = useCallback(
     (patch: Partial<DevelopParams>) => {
+      pushModeSnapshot(selectedLayer, "develop");
       updateActivePhoto((p) => {
         if (p.layers.length === 0) {
           const fresh = createDefaultLayer("color", {
@@ -575,16 +707,8 @@ export function StudioEditor() {
         };
       });
     },
-    [updateActivePhoto]
+    [pushModeSnapshot, selectedLayer, updateActivePhoto]
   );
-
-  const handleResetDevelop = useCallback(() => {
-    if (!selectedLayer) return;
-    handleUpdateLayer(selectedLayer.id, (l) => ({
-      ...l,
-      develop: { ...DEFAULT_DEVELOP },
-    }));
-  }, [handleUpdateLayer, selectedLayer]);
 
   // Inspector: Curves (RGB, R, G, B)
   const handleUpdateCurveChannel = useCallback(
@@ -761,14 +885,6 @@ export function StudioEditor() {
     },
     [updateActivePhoto]
   );
-
-  const handleResetEffects = useCallback(() => {
-    if (!selectedLayer) return;
-    handleUpdateLayer(selectedLayer.id, (l) => ({
-      ...l,
-      effects: { ...DEFAULT_EFFECTS },
-    }));
-  }, [handleUpdateLayer, selectedLayer]);
 
   // Inspector: Zone Retouch (Evoto style)
   const findZoneLayerId = useCallback(
@@ -1499,6 +1615,13 @@ export function StudioEditor() {
           <InspectorPanel
             collapsed={inspectorCollapsed}
             onToggleCollapse={() => setInspectorCollapsed((c) => !c)}
+            activeMode={inspectorMode}
+            onModeChange={setInspectorMode}
+            canRevertMode={Boolean(
+              selectedLayer && modeHistoryMeta[`${selectedLayer.id}:${inspectorMode}`]
+            )}
+            onRevertMode={handleRevertInspectorMode}
+            onResetMode={handleResetInspectorMode}
             histogram={histogram}
             layers={activePhoto?.layers ?? []}
             selectedLayer={selectedLayer}
@@ -1508,23 +1631,59 @@ export function StudioEditor() {
             onToggleAiMode={handleToggleAiMode}
             presets={allPresets}
             activePresetId={activePresetId}
-            onApplyPreset={handleApplyPreset}
+            onApplyPreset={(preset) => {
+              pushModeSnapshot(selectedLayer, "develop", true);
+              pushModeSnapshot(selectedLayer, "color", true);
+              pushModeSnapshot(selectedLayer, "detail", true);
+              handleApplyPreset(preset);
+            }}
             onSavePreset={handleSavePreset}
             onDeletePreset={handleDeletePreset}
             onUpdateDevelop={handleUpdateDevelop}
-            onResetDevelop={handleResetDevelop}
-            onUpdateCurveChannel={handleUpdateCurveChannel}
-            onResetAllCurves={handleResetAllCurves}
-            onUpdateColorWheel={handleUpdateColorWheel}
-            onResetColorWheels={handleResetColorWheels}
-            onUpdateColorEditor={handleUpdateColorEditor}
-            onResetColorEditor={handleResetColorEditor}
-            onUpdateDetail={handleUpdateDetail}
-            onResetDetail={handleResetDetail}
-            onUpdateEffects={handleUpdateEffects}
-            onResetEffects={handleResetEffects}
-            onUpdateZoneParams={handleUpdateZoneParams}
-            onResetZone={handleResetZone}
+            onUpdateCurveChannel={(ch, pts) => {
+              pushModeSnapshot(selectedLayer, "color");
+              handleUpdateCurveChannel(ch, pts);
+            }}
+            onResetAllCurves={() => {
+              pushModeSnapshot(selectedLayer, "color", true);
+              handleResetAllCurves();
+            }}
+            onUpdateColorWheel={(id, next) => {
+              pushModeSnapshot(selectedLayer, "color");
+              handleUpdateColorWheel(id, next);
+            }}
+            onResetColorWheels={() => {
+              pushModeSnapshot(selectedLayer, "color", true);
+              handleResetColorWheels();
+            }}
+            onUpdateColorEditor={(updater) => {
+              pushModeSnapshot(selectedLayer, "color");
+              handleUpdateColorEditor(updater);
+            }}
+            onResetColorEditor={() => {
+              pushModeSnapshot(selectedLayer, "color", true);
+              handleResetColorEditor();
+            }}
+            onUpdateDetail={(patch) => {
+              pushModeSnapshot(selectedLayer, inspectorMode === "detail" ? "detail" : "develop");
+              handleUpdateDetail(patch);
+            }}
+            onResetDetail={() => {
+              pushModeSnapshot(selectedLayer, inspectorMode === "detail" ? "detail" : "develop", true);
+              handleResetDetail();
+            }}
+            onUpdateEffects={(patch) => {
+              pushModeSnapshot(selectedLayer, "detail");
+              handleUpdateEffects(patch);
+            }}
+            onUpdateZoneParams={(zone, patch) => {
+              pushModeSnapshot(selectedLayer, "masks");
+              handleUpdateZoneParams(zone, patch);
+            }}
+            onResetZone={(zone) => {
+              pushModeSnapshot(selectedLayer, "masks", true);
+              handleResetZone(zone);
+            }}
             onToggleZoneMaskOverlay={handleToggleZoneMaskOverlay}
             onRunAutoSegment={handleRunAutoSegment}
             onLinkOrCreateZoneLayer={handleLinkOrCreateZoneLayer}

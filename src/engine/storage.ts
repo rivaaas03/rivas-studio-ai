@@ -28,7 +28,11 @@ function sanitizeDevelop(raw?: Partial<DevelopParams>): DevelopParams {
     contrast: finiteOr(raw?.contrast, DEFAULT_DEVELOP.contrast, -100, 100),
     highlights: finiteOr(raw?.highlights, DEFAULT_DEVELOP.highlights, -100, 100),
     shadows: finiteOr(raw?.shadows, DEFAULT_DEVELOP.shadows, -100, 100),
+    whites: finiteOr(raw?.whites, DEFAULT_DEVELOP.whites ?? 0, -100, 100),
+    blacks: finiteOr(raw?.blacks, DEFAULT_DEVELOP.blacks ?? 0, -100, 100),
     temperature: finiteOr(raw?.temperature, DEFAULT_DEVELOP.temperature, -100, 100),
+    tint: finiteOr(raw?.tint, DEFAULT_DEVELOP.tint ?? 0, -100, 100),
+    vibrance: finiteOr(raw?.vibrance, DEFAULT_DEVELOP.vibrance ?? 0, -100, 100),
     saturation: finiteOr(raw?.saturation, DEFAULT_DEVELOP.saturation, -100, 100),
   };
 }

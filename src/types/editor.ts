@@ -11,6 +11,8 @@ export type LayerType = "color" | ZoneId;
 
 export type ViewMode = "split" | "side-by-side" | "result";
 
+export type InspectorMode = "develop" | "masks" | "color" | "detail";
+
 export type ExportFormat = "image/jpeg" | "image/png" | "image/webp";
 
 export interface DevelopParams {
@@ -22,8 +24,16 @@ export interface DevelopParams {
   highlights: number;
   /** Shadows recovery/deepen (-100 to +100) */
   shadows: number;
+  /** White point recovery/boost (-100 to +100) */
+  whites?: number;
+  /** Black point floor/crush (-100 to +100) */
+  blacks?: number;
   /** Color temperature shift (-100 cool to +100 warm) */
   temperature: number;
+  /** Color tint shift (-100 green to +100 magenta) */
+  tint?: number;
+  /** Smart vibrance protecting skin tones (-100 to +100) */
+  vibrance?: number;
   /** Saturation (-100 to +100) */
   saturation: number;
 }

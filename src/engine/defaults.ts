@@ -113,7 +113,11 @@ export const DEFAULT_DEVELOP: DevelopParams = {
   contrast: 0,
   highlights: 0,
   shadows: 0,
+  whites: 0,
+  blacks: 0,
   temperature: 0,
+  tint: 0,
+  vibrance: 0,
   saturation: 0,
 };
 
@@ -324,7 +328,11 @@ export function hasDevelopAdjustments(d: DevelopParams): boolean {
     Math.abs(d.contrast) > 0.1 ||
     Math.abs(d.highlights) > 0.1 ||
     Math.abs(d.shadows) > 0.1 ||
+    Math.abs(d.whites ?? 0) > 0.1 ||
+    Math.abs(d.blacks ?? 0) > 0.1 ||
     Math.abs(d.temperature) > 0.1 ||
+    Math.abs(d.tint ?? 0) > 0.1 ||
+    Math.abs(d.vibrance ?? 0) > 0.1 ||
     Math.abs(d.saturation) > 0.1
   );
 }

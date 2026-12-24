@@ -117,6 +117,9 @@ export function PrecisionSlider({
             background: trackGradient ?? "#27272a",
           }}
         />
+        {/* Subtle endpoint ticks */}
+        <div className="pointer-events-none absolute left-0 h-1.5 w-[1px] bg-white/[0.12]" />
+        <div className="pointer-events-none absolute right-0 h-1.5 w-[1px] bg-white/[0.12]" />
         {/* Active range segment anchored from zero */}
         {!trackGradient && (
           <div
@@ -131,7 +134,7 @@ export function PrecisionSlider({
         {/* Bipolar center tick */}
         {bipolar && (
           <div
-            className="pointer-events-none absolute h-2 w-[1px] bg-[#3f3f46]"
+            className="pointer-events-none absolute h-2.5 w-[1px] bg-white/[0.28]"
             style={{ left: `${zeroPct}%` }}
           />
         )}
