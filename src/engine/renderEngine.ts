@@ -20,10 +20,11 @@ import {
   hasZoneAdjustments,
 } from "./defaults";
 import { buildCurveLut, isIdentityCurve } from "./curveUtils";
+import { refineGrayscaleMaskCanvas } from "./maskUtils";
 import { getSamplePortraitAnchors } from "./segmentationEngine";
 import { clamp, loadImageElement } from "@/lib/utils";
 
-const maskAlphaCache = new Map<string, { revision: number; canvas: HTMLCanvasElement }>();
+const maskAlphaCache = new Map<string, { key: string; canvas: HTMLCanvasElement }>();
 const imageCache = new Map<string, HTMLImageElement>();
 
 async function getCachedImage(src: string): Promise<HTMLImageElement> {
@@ -42,19 +43,22 @@ async function getCachedImage(src: string): Promise<HTMLImageElement> {
 
 /**
  * Converts a grayscale PNG mask (white = keep, black = hide) into an alpha-channel
- * canvas compatible with Canvas 2D `destination-in` compositing.
+ * canvas with live non-destructive feather & morphological expand/contract refinement.
  */
 async function getMaskAlphaCanvas(
   layerId: string,
   revision: number,
   dataUrl: string,
   width: number,
-  height: number
+  height: number,
+  feather = 0,
+  expand = 0
 ): Promise<HTMLCanvasElement | null> {
   if (!dataUrl) return null;
   const cacheKey = `${layerId}_${width}x${height}`;
+  const stateKey = `${revision}_f${Math.round(feather)}_e${Math.round(expand)}`;
   const cached = maskAlphaCache.get(cacheKey);
-  if (cached && cached.revision === revision) {
+  if (cached && cached.key === stateKey) {
     return cached.canvas;
   }
 
@@ -65,17 +69,21 @@ async function getMaskAlphaCanvas(
     return null;
   }
 
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
+  const baseCanvas = document.createElement("canvas");
+  baseCanvas.width = width;
+  baseCanvas.height = height;
+  const bctx = baseCanvas.getContext("2d");
+  if (!bctx) return null;
+  bctx.drawImage(img, 0, 0, width, height);
+
+  const refined = refineGrayscaleMaskCanvas(baseCanvas, feather, expand);
+  const ctx = refined.getContext("2d", { willReadFrequently: true });
   if (!ctx) return null;
 
-  ctx.drawImage(img, 0, 0, width, height);
   const imageData = ctx.getImageData(0, 0, width, height);
   const d = imageData.data;
   for (let i = 0; i < d.length; i += 4) {
-    const lum = d[i]; // grayscale mask R=G=B
+    const lum = d[i];
     d[i] = 255;
     d[i + 1] = 255;
     d[i + 2] = 255;
@@ -83,12 +91,12 @@ async function getMaskAlphaCanvas(
   }
   ctx.putImageData(imageData, 0, 0);
 
-  maskAlphaCache.set(cacheKey, { revision, canvas });
+  maskAlphaCache.set(cacheKey, { key: stateKey, canvas: refined });
   if (maskAlphaCache.size > 48) {
     const firstKey = maskAlphaCache.keys().next().value;
     if (firstKey) maskAlphaCache.delete(firstKey);
   }
-  return canvas;
+  return refined;
 }
 
 function createBlurredCopy(
@@ -178,15 +186,17 @@ function applyDevelopToPixels(data: Uint8ClampedArray, develop: DevelopParams): 
 }
 
 // ------------------------------------------------------------------
-// 2. Curves (Monotone Spline 256-entry LUT for RGB, R, G, B)
+// 2. Curves (Monotone Spline 256-entry LUT for Luma, RGB, R, G, B)
 // ------------------------------------------------------------------
 function applyCurvesToPixels(data: Uint8ClampedArray, curves: CurvesParams): void {
+  const useLuma = Boolean(curves.luma) && !isIdentityCurve(curves.luma);
   const useRgb = !isIdentityCurve(curves.rgb);
   const useR = !isIdentityCurve(curves.r);
   const useG = !isIdentityCurve(curves.g);
   const useB = !isIdentityCurve(curves.b);
-  if (!useRgb && !useR && !useG && !useB) return;
+  if (!useLuma && !useRgb && !useR && !useG && !useB) return;
 
+  const lutLuma = useLuma ? buildCurveLut(curves.luma) : null;
   const lutRgb = useRgb ? buildCurveLut(curves.rgb) : null;
   const lutR = useR ? buildCurveLut(curves.r) : null;
   const lutG = useG ? buildCurveLut(curves.g) : null;
@@ -196,6 +206,23 @@ function applyCurvesToPixels(data: Uint8ClampedArray, curves: CurvesParams): voi
     let r = data[i];
     let g = data[i + 1];
     let b = data[i + 2];
+
+    if (lutLuma) {
+      const lum = Math.max(0, Math.min(255, Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b)));
+      const targetLum = lutLuma[lum];
+      if (lum > 1) {
+        const ratio = targetLum / lum;
+        // Blend luminance shift cleanly so chroma never clips wildly
+        r = clamp(Math.round(r * ratio), 0, 255);
+        g = clamp(Math.round(g * ratio), 0, 255);
+        b = clamp(Math.round(b * ratio), 0, 255);
+      } else {
+        const delta = targetLum - lum;
+        r = clamp(r + delta, 0, 255);
+        g = clamp(g + delta, 0, 255);
+        b = clamp(b + delta, 0, 255);
+      }
+    }
 
     if (lutRgb) {
       r = lutRgb[r];
@@ -547,51 +574,136 @@ function applyZonesToCanvas(
   const minDim = Math.min(w, h);
 
   if (hasZoneAdjustments(zones, "skin")) {
-    const { smoothing, evenTone, shineControl } = zones.skin;
-    let blurData: Uint8ClampedArray | null = null;
-    if (smoothing > 0.1) {
-      const radius = Math.max(1.2, (smoothing / 100) * (minDim * 0.011));
-      const blurred = createBlurredCopy(layerCanvas, radius);
-      blurData = blurred.getContext("2d")?.getImageData(0, 0, w, h).data ?? null;
-    }
+    const { smoothing, evenTone, shineControl, blemishCleanup = 0 } = zones.skin;
+
+    // Stage A: Low-frequency tonal layer for Frequency Separation smoothing
+    const lfBlurData =
+      smoothing > 0.1 || blemishCleanup > 0.1
+        ? createBlurredCopy(
+            layerCanvas,
+            Math.max(3.2, (Math.max(smoothing, blemishCleanup) / 100) * (minDim * 0.015))
+          )
+            .getContext("2d")
+            ?.getImageData(0, 0, w, h).data ?? null
+        : null;
+
+    // Stage B: Fine pore band (small radius) so Suavidad preserves authentic pores
+    const poreBlurData =
+      smoothing > 0.1
+        ? createBlurredCopy(layerCanvas, Math.max(0.9, minDim * 0.0028))
+            .getContext("2d")
+            ?.getImageData(0, 0, w, h).data ?? null
+        : null;
 
     const imgData = ctx.getImageData(0, 0, w, h);
     const d = imgData.data;
-    const smoothAmt = (smoothing / 100) * 0.85;
-    const evenAmt = (evenTone / 100) * 0.45;
-    const shineAmt = (shineControl / 100) * 0.48;
+
+    // Stage C: Estimate adaptive mean skin ratios across warm midtones for Matizador
+    let meanR = 1.09;
+    let meanG = 0.96;
+    let meanB = 0.85;
+    if (evenTone > 0.1) {
+      let sumR = 0;
+      let sumG = 0;
+      let sumB = 0;
+      let count = 0;
+      const step = Math.max(4, Math.floor(d.length / 4 / 12000) * 4);
+      for (let i = 0; i < d.length; i += step) {
+        const rr = d[i];
+        const gg = d[i + 1];
+        const bb = d[i + 2];
+        const luma = 0.299 * rr + 0.587 * gg + 0.114 * bb;
+        if (luma < 60 || luma > 220) continue;
+        // Warm skin dominance heuristic
+        if (rr > gg && gg >= bb * 0.9 && rr - bb > 18) {
+          sumR += rr / luma;
+          sumG += gg / luma;
+          sumB += bb / luma;
+          count += 1;
+        }
+      }
+      if (count > 24) {
+        meanR = clamp(sumR / count, 1.02, 1.24);
+        meanG = clamp(sumG / count, 0.86, 1.02);
+        meanB = clamp(sumB / count, 0.72, 0.94);
+      }
+    }
+
+    const smoothAmt = (smoothing / 100) * 0.88;
+    const evenAmt = (evenTone / 100) * 0.56;
+    const shineAmt = (shineControl / 100) * 0.52;
+    const cleanAmt = (blemishCleanup / 100) * 0.9;
 
     for (let i = 0; i < d.length; i += 4) {
       let r = d[i];
       let g = d[i + 1];
       let b = d[i + 2];
 
-      if (blurData && smoothAmt > 0) {
-        const br = blurData[i];
-        const bg = blurData[i + 1];
-        const bb = blurData[i + 2];
+      // 1. Limpieza: localized micro-blemishes (dark/red spots) vs low-freq patch
+      if (lfBlurData && cleanAmt > 0.001) {
+        const br = lfBlurData[i];
+        const bg = lfBlurData[i + 1];
+        const bb = lfBlurData[i + 2];
+        const lOrig = 0.299 * r + 0.587 * g + 0.114 * b;
+        const lBlur = 0.299 * br + 0.587 * bg + 0.114 * bb;
+        const redExcess = r - g - (br - bg);
+        const darkerSpot = lBlur - lOrig;
+        // Heal isolated small blemishes or reddish spots without blurring edges
+        if ((darkerSpot > 7 && darkerSpot < 58) || (redExcess > 6 && redExcess < 42)) {
+          const spotWeight = clamp(
+            Math.max((darkerSpot - 6) / 24, (redExcess - 5) / 18),
+            0,
+            1
+          );
+          const blend = cleanAmt * spotWeight * 0.82;
+          r = r + (br - r) * blend;
+          g = g + (bg - g) * blend;
+          b = b + (bb - b) * blend;
+        }
+      }
+
+      // 2. Suavidad: 2-band Frequency Separation preserving crisp pores
+      if (lfBlurData && smoothAmt > 0.001) {
+        const br = lfBlurData[i];
+        const bg = lfBlurData[i + 1];
+        const bb = lfBlurData[i + 2];
         const diff = (Math.abs(r - br) + Math.abs(g - bg) + Math.abs(b - bb)) / 3;
-        const edgePreserve = Math.exp(-(diff * diff) / (2 * 26 * 26));
-        const blend = smoothAmt * edgePreserve;
-        r = r + (br - r) * blend;
-        g = g + (bg - g) * blend;
-        b = b + (bb - b) * blend;
+        const edgePreserve = Math.exp(-(diff * diff) / (2 * 28 * 28));
+        const lfBlend = smoothAmt * edgePreserve;
+
+        // Re-inject authentic fine pore detail residual (original - fine blur)
+        const hfR = poreBlurData ? r - poreBlurData[i] : 0;
+        const hfG = poreBlurData ? g - poreBlurData[i + 1] : 0;
+        const hfB = poreBlurData ? b - poreBlurData[i + 2] : 0;
+        const poreKeep = 0.72; // keeps realistic pores visible even at high smoothing
+
+        const smoothR = r + (br - r) * lfBlend;
+        const smoothG = g + (bg - g) * lfBlend;
+        const smoothB = b + (bb - b) * lfBlend;
+
+        r = smoothR + hfR * poreKeep * lfBlend;
+        g = smoothG + hfG * poreKeep * lfBlend;
+        b = smoothB + hfB * poreKeep * lfBlend;
       }
 
-      if (evenAmt > 0) {
+      // 3. Matizador entre tonos: harmonize face, neck & exposed skin toward adaptive mean
+      if (evenAmt > 0.001) {
         const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-        const targetR = luma * 1.1;
-        const targetG = luma * 0.96;
-        const targetB = luma * 0.84;
-        r = r + (targetR - r) * evenAmt;
-        g = g + (targetG - g) * evenAmt;
-        b = b + (targetB - b) * evenAmt;
+        if (luma > 30 && luma < 245) {
+          const targetR = luma * meanR;
+          const targetG = luma * meanG;
+          const targetB = luma * meanB;
+          r = r + (targetR - r) * evenAmt;
+          g = g + (targetG - g) * evenAmt;
+          b = b + (targetB - b) * evenAmt;
+        }
       }
 
-      if (shineAmt > 0) {
+      // Specular shine suppression on forehead/nose bridge
+      if (shineAmt > 0.001) {
         const luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
         if (luma > 0.62) {
-          const factor = 1 - shineAmt * Math.pow((luma - 0.62) / 0.38, 1.35) * 0.55;
+          const factor = 1 - shineAmt * Math.pow((luma - 0.62) / 0.38, 1.32) * 0.56;
           r *= factor;
           g *= factor;
           b *= factor;
@@ -875,7 +987,9 @@ export async function renderPhotoToCanvas(
           layer.mask.revision,
           layer.mask.dataUrl,
           targetW,
-          targetH
+          targetH,
+          layer.mask.feather ?? 0,
+          layer.mask.expand ?? 0
         );
         if (alphaMask) {
           workCtx.save();
@@ -913,7 +1027,9 @@ export async function renderPhotoToCanvas(
             layer.mask.revision,
             layer.mask.dataUrl,
             targetW,
-            targetH
+            targetH,
+            layer.mask.feather ?? 0,
+            layer.mask.expand ?? 0
           );
           if (!alphaMask) continue;
           tctx.fillStyle = "rgba(224, 62, 62, 0.56)";

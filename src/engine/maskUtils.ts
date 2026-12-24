@@ -1,5 +1,5 @@
 import { BrushToolState, LayerMask } from "@/types/editor";
-import { loadImageElement } from "@/lib/utils";
+import { clamp, loadImageElement } from "@/lib/utils";
 
 /**
  * Low-level grayscale mask utilities.
@@ -122,4 +122,68 @@ export function fillMask(mask: LayerMask, value: "white" | "black"): LayerMask {
     dataUrl: canvas.toDataURL("image/png"),
     revision: mask.revision + 1,
   };
+}
+
+/**
+ * Applies non-destructive morphological expand/contract (-100..100) and
+ * Gaussian feathering (0..100) directly to a grayscale mask canvas.
+ */
+export function refineGrayscaleMaskCanvas(
+  sourceCanvas: HTMLCanvasElement,
+  feather = 0,
+  expand = 0
+): HTMLCanvasElement {
+  const hasFeather = feather > 0.5;
+  const hasExpand = Math.abs(expand) > 0.5;
+  if (!hasFeather && !hasExpand) return sourceCanvas;
+
+  const w = sourceCanvas.width;
+  const h = sourceCanvas.height;
+  const minDim = Math.min(w, h);
+
+  const out = document.createElement("canvas");
+  out.width = w;
+  out.height = h;
+  const ctx = out.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return sourceCanvas;
+
+  // Step 1: Spread mask slightly for smooth morphological expand/contract
+  const spreadPx = hasExpand ? Math.max(1.2, (Math.abs(expand) / 100) * (minDim * 0.022)) : 0;
+  const featherPx = hasFeather ? Math.max(0.8, (feather / 100) * (minDim * 0.028)) : 0;
+  const totalBlur = spreadPx + featherPx;
+
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(0, 0, w, h);
+  if (totalBlur > 0.1) {
+    ctx.filter = `blur(${totalBlur.toFixed(2)}px)`;
+  }
+  ctx.drawImage(sourceCanvas, 0, 0);
+  ctx.filter = "none";
+
+  // Step 2: Threshold/remapping for true dilation (expand > 0) or erosion (expand < 0)
+  if (hasExpand) {
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const d = imgData.data;
+    const shift = (expand / 100) * 0.42; // negative raises threshold (shrink), positive lowers (expand)
+    const center = 0.5 - shift;
+    const softness = hasFeather ? 0.24 + (feather / 100) * 0.36 : 0.14;
+    const low = center - softness;
+    const high = center + softness;
+    const invSpan = 1 / Math.max(0.05, high - low);
+
+    for (let i = 0; i < d.length; i += 4) {
+      const v = d[i] / 255;
+      const mapped = clamp((v - low) * invSpan, 0, 1);
+      // Smoothstep curve for crisp yet natural anti-aliased edge
+      const smooth = mapped * mapped * (3 - 2 * mapped);
+      const byte = Math.round(smooth * 255);
+      d[i] = byte;
+      d[i + 1] = byte;
+      d[i + 2] = byte;
+      d[i + 3] = 255;
+    }
+    ctx.putImageData(imgData, 0, 0);
+  }
+
+  return out;
 }

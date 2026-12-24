@@ -46,9 +46,21 @@ export async function buildSampleProject(): Promise<StudioProject> {
   for (let i = 0; i < SAMPLE_DESCRIPTORS.length; i++) {
     const desc = SAMPLE_DESCRIPTORS[i];
     const [skinSeg, eyesSeg, bgSeg] = await Promise.all([
-      segmentImageZone(desc.src, "skin", { sampleKey: desc.sampleKey, resolution: 256 }),
-      segmentImageZone(desc.src, "eyes", { sampleKey: desc.sampleKey, resolution: 256 }),
-      segmentImageZone(desc.src, "background", { sampleKey: desc.sampleKey, resolution: 256 }),
+      segmentImageZone(desc.src, "skin", {
+        sampleKey: desc.sampleKey,
+        resolution: 256,
+        preferLocal: true,
+      }),
+      segmentImageZone(desc.src, "eyes", {
+        sampleKey: desc.sampleKey,
+        resolution: 256,
+        preferLocal: true,
+      }),
+      segmentImageZone(desc.src, "background", {
+        sampleKey: desc.sampleKey,
+        resolution: 256,
+        preferLocal: true,
+      }),
     ]);
 
     const colorLayer = createDefaultLayer("color", {

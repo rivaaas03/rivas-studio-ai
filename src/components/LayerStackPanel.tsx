@@ -14,10 +14,12 @@ import {
   Layers,
   Lock,
   Plus,
+  Redo2,
   Shirt,
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  Undo2,
   Wand2,
 } from "lucide-react";
 import {
@@ -34,6 +36,8 @@ interface LayerStackPanelProps {
   selectedLayerId: string | null;
   brush: BrushToolState;
   hasActivePhoto: boolean;
+  canUndoMask: boolean;
+  canRedoMask: boolean;
   onSelectLayer: (layerId: string) => void;
   onAddLayer: (type: LayerType) => void;
   onUpdateLayer: (layerId: string, updater: (layer: EditorLayer) => EditorLayer) => void;
@@ -44,6 +48,8 @@ interface LayerStackPanelProps {
   onToggleMaskOverlay: (layerId: string) => void;
   onBrushChange: (updater: (b: BrushToolState) => BrushToolState) => void;
   onMaskAction: (layerId: string, action: "invert" | "fill-white" | "fill-black") => void;
+  onUndoMask: () => void;
+  onRedoMask: () => void;
 }
 
 const LAYER_ICONS: Record<LayerType, React.ComponentType<{ className?: string }>> = {
@@ -61,6 +67,8 @@ export function LayerStackPanel({
   selectedLayerId,
   brush,
   hasActivePhoto,
+  canUndoMask,
+  canRedoMask,
   onSelectLayer,
   onAddLayer,
   onUpdateLayer,
@@ -71,6 +79,8 @@ export function LayerStackPanel({
   onToggleMaskOverlay,
   onBrushChange,
   onMaskAction,
+  onUndoMask,
+  onRedoMask,
 }: LayerStackPanelProps) {
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
@@ -469,31 +479,54 @@ export function LayerStackPanel({
         </div>
 
         {brush.active && selectedLayer && (
-          <div className="space-y-2.5">
-            <div className="grid grid-cols-2 gap-1">
+          <div className="space-y-2">
+            {/* Paint / Erase + Undo / Redo */}
+            <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => onBrushChange((b) => ({ ...b, mode: "paint" }))}
-                className={`flex items-center justify-center gap-1.5 rounded border py-1 text-[10.5px] font-medium transition-colors ${
+                className={`flex flex-1 items-center justify-center gap-1 rounded border py-1 text-[10px] font-medium transition-colors ${
                   brush.mode === "paint"
                     ? "border-[#c6a87c] bg-[#c6a87c]/15 text-[#d6be99]"
                     : "border-[#272521] bg-[#1b1b1f] text-[#8e8b84]"
                 }`}
               >
                 <Brush className="h-3 w-3" />
-                Pintar (+)
+                Pintar
               </button>
               <button
                 type="button"
                 onClick={() => onBrushChange((b) => ({ ...b, mode: "erase" }))}
-                className={`flex items-center justify-center gap-1.5 rounded border py-1 text-[10.5px] font-medium transition-colors ${
+                className={`flex flex-1 items-center justify-center gap-1 rounded border py-1 text-[10px] font-medium transition-colors ${
                   brush.mode === "erase"
                     ? "border-[#e03e3e] bg-[#e03e3e]/15 text-[#f3b6b6]"
                     : "border-[#272521] bg-[#1b1b1f] text-[#8e8b84]"
                 }`}
               >
                 <Eraser className="h-3 w-3" />
-                Borrar (−)
+                Borrar
+              </button>
+              <button
+                type="button"
+                id="btn-mask-undo"
+                disabled={!canUndoMask}
+                onClick={onUndoMask}
+                title="Deshacer trazo de máscara (Ctrl+Z)"
+                aria-label="Deshacer trazo de máscara"
+                className="flex h-[26px] w-[26px] items-center justify-center rounded border border-[#272521] bg-[#1b1b1f] text-[#a6a299] hover:border-[#3c3934] hover:text-[#efece6] disabled:opacity-30"
+              >
+                <Undo2 className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                id="btn-mask-redo"
+                disabled={!canRedoMask}
+                onClick={onRedoMask}
+                title="Rehacer trazo de máscara (Ctrl+Shift+Z)"
+                aria-label="Rehacer trazo de máscara"
+                className="flex h-[26px] w-[26px] items-center justify-center rounded border border-[#272521] bg-[#1b1b1f] text-[#a6a299] hover:border-[#3c3934] hover:text-[#efece6] disabled:opacity-30"
+              >
+                <Redo2 className="h-3 w-3" />
               </button>
             </div>
 
@@ -517,6 +550,42 @@ export function LayerStackPanel({
               suffix="%"
               onChange={(v) => onBrushChange((b) => ({ ...b, hardness: v }))}
             />
+
+            {/* Live non-destructive edge refinement */}
+            <div className="space-y-1.5 border-t border-[#222228] pt-1.5">
+              <PrecisionSlider
+                id="mask-feather"
+                label="Calado (Feather)"
+                value={selectedLayer.mask.feather ?? 0}
+                min={0}
+                max={100}
+                defaultValue={0}
+                suffix="%"
+                onChange={(v) =>
+                  onUpdateLayer(selectedLayer.id, (l) => ({
+                    ...l,
+                    mask: { ...l.mask, feather: v },
+                  }))
+                }
+              />
+              <PrecisionSlider
+                id="mask-expand"
+                label="Expansión / Contracción"
+                value={selectedLayer.mask.expand ?? 0}
+                min={-100}
+                max={100}
+                defaultValue={0}
+                suffix="%"
+                bipolar
+                signed
+                onChange={(v) =>
+                  onUpdateLayer(selectedLayer.id, (l) => ({
+                    ...l,
+                    mask: { ...l.mask, expand: v },
+                  }))
+                }
+              />
+            </div>
 
             <div className="grid grid-cols-3 gap-1 pt-0.5">
               <button

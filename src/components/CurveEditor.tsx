@@ -31,6 +31,13 @@ const CHANNELS: {
   activeBg: string;
 }[] = [
   {
+    id: "luma",
+    label: "Luma",
+    stroke: "#c6a87c",
+    histFill: "rgba(198, 168, 124, 0.16)",
+    activeBg: "bg-[#c6a87c]/20 text-[#d6be99] border-[#c6a87c]/60",
+  },
+  {
     id: "rgb",
     label: "RGB",
     stroke: "#efece6",
@@ -73,7 +80,7 @@ export function CurveEditor({
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
 
-  const activeMeta = CHANNELS.find((c) => c.id === channel) ?? CHANNELS[0];
+  const activeMeta = CHANNELS.find((c) => c.id === channel) ?? CHANNELS[1];
   const points = useMemo(
     () => sortCurvePoints(curves[channel] ?? createIdentityCurve()),
     [curves, channel]
@@ -98,7 +105,7 @@ export function CurveEditor({
   const histPath = useMemo(() => {
     if (!histogram) return "";
     const values =
-      channel === "rgb"
+      channel === "rgb" || channel === "luma"
         ? histogram.luma
         : channel === "r"
           ? histogram.r

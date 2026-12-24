@@ -28,7 +28,7 @@ export interface DevelopParams {
   saturation: number;
 }
 
-export type CurveChannel = "rgb" | "r" | "g" | "b";
+export type CurveChannel = "luma" | "rgb" | "r" | "g" | "b";
 
 export interface CurvePoint {
   x: number; // normalized 0..1
@@ -36,6 +36,7 @@ export interface CurvePoint {
 }
 
 export interface CurvesParams {
+  luma: CurvePoint[];
   rgb: CurvePoint[];
   r: CurvePoint[];
   g: CurvePoint[];
@@ -92,9 +93,14 @@ export interface EffectsParams {
 }
 
 export interface SkinZoneParams {
-  smoothing: number; // 0..100
-  evenTone: number; // 0..100
-  shineControl: number; // 0..100
+  /** Two-band frequency-separation smoothing preserving pores (0..100) */
+  smoothing: number;
+  /** Skin tone harmonizer across face/neck/exposed skin (0..100) */
+  evenTone: number;
+  /** Local specular shine suppression (0..100) */
+  shineControl: number;
+  /** Local micro-blemish & spot cleanup (0..100) */
+  blemishCleanup?: number;
 }
 
 export interface EyesZoneParams {
@@ -132,12 +138,29 @@ export interface LayerMask {
   /** Low-res canonical dimensions for mask storage */
   width: number;
   height: number;
+  /** Edge feathering in pixels scaled cleanly at render time (0..100) */
+  feather?: number;
+  /** Morphological expand (+) / contract (-) edge refinement (-100..100) */
+  expand?: number;
   /** Source metadata ready for real AI segmentation backends */
   source: "full" | "simulated-ai" | "brush" | "mediapipe" | "onnx" | "worker";
   /** Optional zone hint attached to this mask */
   zone?: ZoneId;
   /** Revision counter to trigger efficient offscreen cache invalidation */
   revision: number;
+}
+
+export interface StudioPreset {
+  id: string;
+  name: string;
+  category: "Editorial" | "Retrato" | "Fílmico" | "Usuario";
+  builtIn?: boolean;
+  develop: Partial<DevelopParams>;
+  curves?: Partial<CurvesParams>;
+  colorEditor?: ColorEditorParams;
+  detail?: Partial<DetailParams>;
+  effects?: Partial<EffectsParams>;
+  createdAt?: string;
 }
 
 export interface EditorLayer {

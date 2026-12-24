@@ -150,7 +150,7 @@ export const DEFAULT_EFFECTS: EffectsParams = {
 };
 
 export const DEFAULT_ZONE_PARAMS: ZoneParamsMap = {
-  skin: { smoothing: 0, evenTone: 0, shineControl: 0 },
+  skin: { smoothing: 0, evenTone: 0, shineControl: 0, blemishCleanup: 0 },
   eyes: { brighten: 0, reduceRedness: 0, catchlight: 0 },
   clothing: { softenWrinkles: 0, removeLint: 0, toneShift: 0 },
   background: { cleanDistractions: 0, blur: 0, vignette: 0 },
@@ -164,13 +164,15 @@ export const DEFAULT_BRUSH: BrushToolState = {
   strength: 85,
 };
 
-export function cloneCurves(curves?: CurvesParams): CurvesParams {
-  if (!curves) return createDefaultCurves();
+export function cloneCurves(curves?: Partial<CurvesParams>): CurvesParams {
+  const def = createDefaultCurves();
+  if (!curves) return def;
   return {
-    rgb: (curves.rgb ?? createDefaultCurves().rgb).map((p) => ({ ...p })),
-    r: (curves.r ?? createDefaultCurves().r).map((p) => ({ ...p })),
-    g: (curves.g ?? createDefaultCurves().g).map((p) => ({ ...p })),
-    b: (curves.b ?? createDefaultCurves().b).map((p) => ({ ...p })),
+    luma: (curves.luma ?? def.luma).map((p) => ({ ...p })),
+    rgb: (curves.rgb ?? def.rgb).map((p) => ({ ...p })),
+    r: (curves.r ?? def.r).map((p) => ({ ...p })),
+    g: (curves.g ?? def.g).map((p) => ({ ...p })),
+    b: (curves.b ?? def.b).map((p) => ({ ...p })),
   };
 }
 
@@ -241,6 +243,8 @@ export function createDefaultLayer(
     dataUrl: type === "color" ? createSolidMaskDataUrl(true, 160, 200) : "",
     width: 160,
     height: 200,
+    feather: 0,
+    expand: 0,
     source: "full",
     zone: type === "color" ? undefined : (type as ZoneId),
     revision: 1,
@@ -286,6 +290,7 @@ export function hasDevelopAdjustments(d: DevelopParams): boolean {
 export function hasCurvesAdjustments(c?: CurvesParams): boolean {
   if (!c) return false;
   return (
+    (c.luma ? !isIdentityCurve(c.luma) : false) ||
     !isIdentityCurve(c.rgb) ||
     !isIdentityCurve(c.r) ||
     !isIdentityCurve(c.g) ||
@@ -319,7 +324,10 @@ export function hasEffectsAdjustments(e?: EffectsParams): boolean {
 
 export function hasZoneAdjustments(z: ZoneParamsMap, zone?: ZoneId): boolean {
   const checkSkin =
-    z.skin.smoothing > 0.1 || z.skin.evenTone > 0.1 || z.skin.shineControl > 0.1;
+    z.skin.smoothing > 0.1 ||
+    z.skin.evenTone > 0.1 ||
+    z.skin.shineControl > 0.1 ||
+    (z.skin.blemishCleanup ?? 0) > 0.1;
   const checkEyes =
     z.eyes.brighten > 0.1 || z.eyes.reduceRedness > 0.1 || z.eyes.catchlight > 0.1;
   const checkClothing =

@@ -10,6 +10,7 @@ export function createIdentityCurve(): CurvePoint[] {
 
 export function createDefaultCurves(): CurvesParams {
   return {
+    luma: createIdentityCurve(),
     rgb: createIdentityCurve(),
     r: createIdentityCurve(),
     g: createIdentityCurve(),

@@ -15,6 +15,7 @@ import {
   HistogramData,
   LayerType,
   PhotoAsset,
+  StudioPreset,
   StudioProject,
   SyncOptions,
   ToastItem,
@@ -38,9 +39,15 @@ import {
 import { createDefaultCurves } from "@/engine/curveUtils";
 import { applyBrushDabToMask, fillMask, invertMask } from "@/engine/maskUtils";
 import {
-  getActiveSegmentationProvider,
   segmentImageZone,
+  setSegmentationProviderMode,
 } from "@/engine/segmentationEngine";
+import {
+  BUILTIN_PRESETS,
+  createPresetFromLayer,
+  loadCustomPresets,
+  saveCustomPresets,
+} from "@/engine/presets";
 import { exportRenderedPhoto } from "@/engine/renderEngine";
 import { buildSampleProject } from "@/engine/sampleSession";
 import {
@@ -82,10 +89,27 @@ export function StudioEditor() {
   const [syncOpen, setSyncOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [aiMode, setAiMode] = useState<"mediapipe" | "simulated">("mediapipe");
+  const [customPresets, setCustomPresets] = useState<StudioPreset[]>(() =>
+    typeof window !== "undefined" ? loadCustomPresets() : []
+  );
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const [maskHistoryMeta, setMaskHistoryMeta] = useState<
+    Record<string, { canUndo: boolean; canRedo: boolean }>
+  >({});
 
   const photoInputRef = useRef<HTMLInputElement | null>(null);
-  const provider = useMemo(() => getActiveSegmentationProvider(), []);
+  const activeProviderId =
+    aiMode === "mediapipe" ? "mediapipe-tasks-vision" : "rivas-simulated-v1";
   const pendingZoneCreateRef = useRef<Set<ZoneId>>(new Set());
+  // Per-layer mask undo/redo snapshot stacks kept in memory (up to 24 snapshots each)
+  const maskHistoryRef = useRef<
+    Map<string, { undo: string[]; redo: string[] }>
+  >(new Map());
+  const allPresets = useMemo(
+    () => [...customPresets, ...BUILTIN_PRESETS],
+    [customPresets]
+  );
 
   const pushToast = useCallback(
     (message: string, tone: ToastItem["tone"] = "info") => {
@@ -387,9 +411,29 @@ export function StudioEditor() {
     [updateActivePhoto]
   );
 
+  const pushMaskUndoSnapshot = useCallback((layerId: string, dataUrl: string) => {
+    const map = maskHistoryRef.current;
+    const entry = map.get(layerId) ?? { undo: [], redo: [] };
+    if (entry.undo[entry.undo.length - 1] !== dataUrl) {
+      entry.undo = [...entry.undo.slice(-23), dataUrl];
+      entry.redo = [];
+      map.set(layerId, entry);
+      setMaskHistoryMeta((prev) => ({
+        ...prev,
+        [layerId]: { canUndo: entry.undo.length > 0, canRedo: false },
+      }));
+    }
+  }, []);
+
+  const handleToggleActiveMaskOverlay = useCallback(() => {
+    if (!selectedLayer) return;
+    handleToggleMaskOverlay(selectedLayer.id);
+  }, [handleToggleMaskOverlay, selectedLayer]);
+
   const handleBrushStroke = useCallback(
     async (normX: number, normY: number) => {
       if (!activePhoto || !selectedLayer) return;
+      pushMaskUndoSnapshot(selectedLayer.id, selectedLayer.mask.dataUrl);
       const aspect = (activePhoto.width || 3) / Math.max(1, activePhoto.height || 4);
       const updatedMask = await applyBrushDabToMask(
         selectedLayer.mask,
@@ -403,13 +447,14 @@ export function StudioEditor() {
         mask: { ...updatedMask, overlayVisible: l.mask.overlayVisible },
       }));
     },
-    [activePhoto, brush, handleUpdateLayer, selectedLayer]
+    [activePhoto, brush, handleUpdateLayer, pushMaskUndoSnapshot, selectedLayer]
   );
 
   const handleMaskAction = useCallback(
     async (layerId: string, action: "invert" | "fill-white" | "fill-black") => {
       const layer = activePhoto?.layers.find((l) => l.id === layerId);
       if (!layer) return;
+      pushMaskUndoSnapshot(layerId, layer.mask.dataUrl);
       let nextMask = layer.mask;
       if (action === "invert") {
         nextMask = await invertMask(layer.mask);
@@ -420,8 +465,58 @@ export function StudioEditor() {
       }
       handleUpdateLayer(layerId, (l) => ({ ...l, mask: nextMask }));
     },
-    [activePhoto, handleUpdateLayer]
+    [activePhoto, handleUpdateLayer, pushMaskUndoSnapshot]
   );
+
+  const handleUndoMask = useCallback(() => {
+    if (!selectedLayer) return;
+    const entry = maskHistoryRef.current.get(selectedLayer.id);
+    if (!entry || entry.undo.length === 0) return;
+    const previous = entry.undo[entry.undo.length - 1];
+    entry.undo = entry.undo.slice(0, -1);
+    entry.redo = [...entry.redo.slice(-23), selectedLayer.mask.dataUrl];
+    maskHistoryRef.current.set(selectedLayer.id, entry);
+    setMaskHistoryMeta((prev) => ({
+      ...prev,
+      [selectedLayer.id]: {
+        canUndo: entry.undo.length > 0,
+        canRedo: entry.redo.length > 0,
+      },
+    }));
+    handleUpdateLayer(selectedLayer.id, (l) => ({
+      ...l,
+      mask: {
+        ...l.mask,
+        dataUrl: previous,
+        revision: l.mask.revision + 1,
+      },
+    }));
+  }, [handleUpdateLayer, selectedLayer]);
+
+  const handleRedoMask = useCallback(() => {
+    if (!selectedLayer) return;
+    const entry = maskHistoryRef.current.get(selectedLayer.id);
+    if (!entry || entry.redo.length === 0) return;
+    const next = entry.redo[entry.redo.length - 1];
+    entry.redo = entry.redo.slice(0, -1);
+    entry.undo = [...entry.undo.slice(-23), selectedLayer.mask.dataUrl];
+    maskHistoryRef.current.set(selectedLayer.id, entry);
+    setMaskHistoryMeta((prev) => ({
+      ...prev,
+      [selectedLayer.id]: {
+        canUndo: entry.undo.length > 0,
+        canRedo: entry.redo.length > 0,
+      },
+    }));
+    handleUpdateLayer(selectedLayer.id, (l) => ({
+      ...l,
+      mask: {
+        ...l.mask,
+        dataUrl: next,
+        revision: l.mask.revision + 1,
+      },
+    }));
+  }, [handleUpdateLayer, selectedLayer]);
 
   // Inspector: Develop & Color
   const handleUpdateDevelop = useCallback(
@@ -725,12 +820,16 @@ export function StudioEditor() {
             selectedLayerId: fresh.id,
           }));
         }
-        pushToast(
-          `Máscara "${LAYER_TYPE_META[zone].label}" generada (${result.durationMs} ms · conf. ${Math.round(
-            result.confidence * 100
-          )}%).`,
-          "success"
-        );
+        if (result.fallbackUsed && result.fallbackReason) {
+          pushToast(result.fallbackReason, "warning");
+        } else {
+          pushToast(
+            `Máscara "${LAYER_TYPE_META[zone].label}" (${result.providerId} · ${result.durationMs} ms · ${Math.round(
+              result.confidence * 100
+            )}%).`,
+            "success"
+          );
+        }
       } catch (err) {
         console.error(err);
         pushToast("No se pudo ejecutar la segmentación de zona.", "error");
@@ -739,6 +838,148 @@ export function StudioEditor() {
       }
     },
     [activePhoto, findZoneLayerId, pushToast, updateActivePhoto]
+  );
+
+  // Split skin zone retouch into 3 independent Photoshop-style layers sharing the skin mask
+  const handleSplitSkinLayers = useCallback(async () => {
+    if (!activePhoto) return;
+    let baseMask = [...activePhoto.layers]
+      .reverse()
+      .find((l) => l.type === "skin" || l.mask.zone === "skin")?.mask;
+
+    if (!baseMask || !baseMask.dataUrl) {
+      setSegmentingZone("skin");
+      try {
+        const seg = await segmentImageZone(activePhoto.src, "skin", {
+          sampleKey: activePhoto.sampleKey,
+          resolution: 288,
+        });
+        baseMask = seg.mask;
+      } finally {
+        setSegmentingZone(null);
+      }
+    }
+
+    const skinClean = createDefaultLayer("skin", {
+      name: "Piel — Limpieza",
+      mask: { ...baseMask, overlayVisible: false, revision: baseMask.revision + 1 },
+      zoneParams: {
+        skin: { blemishCleanup: 42, shineControl: 30, smoothing: 0, evenTone: 0 },
+      },
+      opacity: 90,
+    });
+
+    const skinSmooth = createDefaultLayer("skin", {
+      name: "Piel — Suavidad (HF/LF)",
+      mask: { ...baseMask, overlayVisible: false, revision: baseMask.revision + 2 },
+      zoneParams: {
+        skin: { blemishCleanup: 0, shineControl: 0, smoothing: 38, evenTone: 0 },
+      },
+      opacity: 80,
+    });
+
+    const skinTone = createDefaultLayer("skin", {
+      name: "Piel — Matizador",
+      mask: { ...baseMask, overlayVisible: false, revision: baseMask.revision + 3 },
+      zoneParams: {
+        skin: { blemishCleanup: 0, shineControl: 0, smoothing: 0, evenTone: 28 },
+      },
+      opacity: 75,
+    });
+
+    updateActivePhoto((p) => ({
+      ...p,
+      layers: [...p.layers, skinClean, skinSmooth, skinTone],
+      selectedLayerId: skinSmooth.id,
+    }));
+    pushToast("Piel separada en 3 capas independientes.", "success");
+  }, [activePhoto, pushToast, updateActivePhoto]);
+
+  const handleToggleAiMode = useCallback(() => {
+    setAiMode((prev) => {
+      const next = prev === "mediapipe" ? "simulated" : "mediapipe";
+      const active = setSegmentationProviderMode(next);
+      pushToast(`Motor IA activo: ${active.name}.`, "info");
+      return next;
+    });
+  }, [pushToast]);
+
+  // Reusable Presets CRUD
+  const handleApplyPreset = useCallback(
+    (preset: StudioPreset) => {
+      updateActivePhoto((p) => {
+        const developPatch = { ...DEFAULT_DEVELOP, ...preset.develop };
+        const curvesPatch = cloneCurves(preset.curves);
+        const colorEditorPatch = preset.colorEditor
+          ? cloneColorEditor(preset.colorEditor)
+          : createDefaultColorEditor();
+        const detailPatch = { ...DEFAULT_DETAIL, ...(preset.detail ?? {}) };
+        const effectsPatch = { ...DEFAULT_EFFECTS, ...(preset.effects ?? {}) };
+
+        if (p.layers.length === 0) {
+          const fresh = createDefaultLayer("color", {
+            name: preset.name,
+            develop: developPatch,
+            curves: curvesPatch,
+            colorEditor: colorEditorPatch,
+            detail: detailPatch,
+            effects: effectsPatch,
+          });
+          return { ...p, layers: [fresh], selectedLayerId: fresh.id };
+        }
+        const targetId = p.selectedLayerId ?? p.layers[p.layers.length - 1].id;
+        return {
+          ...p,
+          selectedLayerId: targetId,
+          layers: p.layers.map((l) =>
+            l.id === targetId
+              ? {
+                  ...l,
+                  develop: developPatch,
+                  curves: curvesPatch,
+                  colorEditor: colorEditorPatch,
+                  detail: detailPatch,
+                  effects: effectsPatch,
+                }
+              : l
+          ),
+        };
+      });
+      setActivePresetId(preset.id);
+      pushToast(`Preset "${preset.name}" aplicado.`, "success");
+    },
+    [pushToast, updateActivePhoto]
+  );
+
+  const handleSavePreset = useCallback(
+    (name: string) => {
+      if (!selectedLayer) {
+        pushToast("Selecciona una capa para guardar un preset.", "warning");
+        return;
+      }
+      const created = createPresetFromLayer(name, selectedLayer);
+      setCustomPresets((prev) => {
+        const next = [created, ...prev];
+        saveCustomPresets(next);
+        return next;
+      });
+      setActivePresetId(created.id);
+      pushToast(`Preset "${created.name}" guardado.`, "success");
+    },
+    [pushToast, selectedLayer]
+  );
+
+  const handleDeletePreset = useCallback(
+    (presetId: string) => {
+      setCustomPresets((prev) => {
+        const next = prev.filter((p) => p.id !== presetId);
+        saveCustomPresets(next);
+        return next;
+      });
+      setActivePresetId((curr) => (curr === presetId ? null : curr));
+      pushToast("Preset eliminado.", "info");
+    },
+    [pushToast]
   );
 
   const handleToggleZoneMaskOverlay = useCallback(
@@ -988,15 +1229,36 @@ export function StudioEditor() {
       ) {
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        if (brush.active && selectedLayer) {
+          e.preventDefault();
+          if (e.shiftKey) handleRedoMask();
+          else handleUndoMask();
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+        if (brush.active && selectedLayer) {
+          e.preventDefault();
+          handleRedoMask();
+        }
+        return;
+      }
       if (e.key === "\\") {
         setViewMode((m) => (m === "split" ? "result" : "split"));
       } else if (e.key.toLowerCase() === "b" && selectedLayer) {
         setBrush((b) => ({ ...b, active: !b.active }));
+      } else if (e.key.toLowerCase() === "m" && selectedLayer) {
+        handleToggleActiveMaskOverlay();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedLayer]);
+  }, [brush.active, handleRedoMask, handleToggleActiveMaskOverlay, handleUndoMask, selectedLayer]);
+
+  const activeMaskHistory = selectedLayer
+    ? maskHistoryMeta[selectedLayer.id] ?? { canUndo: false, canRedo: false }
+    : { canUndo: false, canRedo: false };
 
   if (booting || !project) {
     return (
@@ -1049,6 +1311,8 @@ export function StudioEditor() {
           selectedLayerId={selectedLayer?.id ?? null}
           brush={brush}
           hasActivePhoto={Boolean(activePhoto)}
+          canUndoMask={activeMaskHistory.canUndo}
+          canRedoMask={activeMaskHistory.canRedo}
           onSelectLayer={handleSelectLayer}
           onAddLayer={handleAddLayer}
           onUpdateLayer={handleUpdateLayer}
@@ -1059,6 +1323,8 @@ export function StudioEditor() {
           onToggleMaskOverlay={handleToggleMaskOverlay}
           onBrushChange={setBrush}
           onMaskAction={handleMaskAction}
+          onUndoMask={handleUndoMask}
+          onRedoMask={handleRedoMask}
         />
 
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -1067,13 +1333,15 @@ export function StudioEditor() {
             viewMode={viewMode}
             brush={brush}
             splitPosition={splitPosition}
+            hasMaskOverlay={Boolean(selectedLayer?.mask.overlayVisible)}
             onSplitChange={setSplitPosition}
+            onToggleActiveMaskOverlay={handleToggleActiveMaskOverlay}
             onHistogramUpdate={setHistogram}
             onBrushStroke={handleBrushStroke}
             onDropFiles={handleImportPhotos}
             onLoadSamples={handleResetSamples}
             onImportClick={() => photoInputRef.current?.click()}
-            providerLabel={provider.id}
+            providerLabel={activeProviderId}
           />
           <Filmstrip
             photos={project.photos}
@@ -1091,7 +1359,14 @@ export function StudioEditor() {
           layers={activePhoto?.layers ?? []}
           selectedLayer={selectedLayer}
           segmentingZone={segmentingZone}
-          providerId={provider.id}
+          providerId={activeProviderId}
+          aiMode={aiMode}
+          onToggleAiMode={handleToggleAiMode}
+          presets={allPresets}
+          activePresetId={activePresetId}
+          onApplyPreset={handleApplyPreset}
+          onSavePreset={handleSavePreset}
+          onDeletePreset={handleDeletePreset}
           onUpdateDevelop={handleUpdateDevelop}
           onResetDevelop={handleResetDevelop}
           onUpdateCurveChannel={handleUpdateCurveChannel}
@@ -1107,6 +1382,7 @@ export function StudioEditor() {
           onToggleZoneMaskOverlay={handleToggleZoneMaskOverlay}
           onRunAutoSegment={handleRunAutoSegment}
           onLinkOrCreateZoneLayer={handleLinkOrCreateZoneLayer}
+          onSplitSkinLayers={handleSplitSkinLayers}
         />
       </div>
 

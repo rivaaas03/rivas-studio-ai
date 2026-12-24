@@ -9,6 +9,7 @@ import {
   EyeOff,
   Film,
   Image as ImageIcon,
+  Layers,
   Link2,
   Loader2,
   Palette,
@@ -33,6 +34,7 @@ import {
   EditorLayer,
   EffectsParams,
   HistogramData,
+  StudioPreset,
   ZoneId,
   ZoneParamsMap,
 } from "@/types/editor";
@@ -54,6 +56,7 @@ import { createDefaultCurves } from "@/engine/curveUtils";
 import { Histogram } from "./Histogram";
 import { PrecisionSlider } from "./PrecisionSlider";
 import { CurveEditor } from "./CurveEditor";
+import { PresetsPanel } from "./PresetsPanel";
 
 interface InspectorPanelProps {
   collapsed: boolean;
@@ -63,6 +66,13 @@ interface InspectorPanelProps {
   selectedLayer: EditorLayer | null;
   segmentingZone: ZoneId | null;
   providerId: string;
+  aiMode: "mediapipe" | "simulated";
+  onToggleAiMode: () => void;
+  presets: StudioPreset[];
+  activePresetId: string | null;
+  onApplyPreset: (preset: StudioPreset) => void;
+  onSavePreset: (name: string) => void;
+  onDeletePreset: (presetId: string) => void;
   onUpdateDevelop: (patch: Partial<DevelopParams>) => void;
   onResetDevelop: () => void;
   onUpdateCurveChannel: (channel: CurveChannel, points: CurvePoint[]) => void;
@@ -81,6 +91,7 @@ interface InspectorPanelProps {
   onToggleZoneMaskOverlay: (zone: ZoneId) => void;
   onRunAutoSegment: (zone: ZoneId) => void;
   onLinkOrCreateZoneLayer: (zone: ZoneId) => void;
+  onSplitSkinLayers: () => void;
 }
 
 const ZONE_ICONS: Record<ZoneId, React.ComponentType<{ className?: string }>> = {
@@ -100,6 +111,13 @@ export function InspectorPanel({
   selectedLayer,
   segmentingZone,
   providerId,
+  aiMode,
+  onToggleAiMode,
+  presets,
+  activePresetId,
+  onApplyPreset,
+  onSavePreset,
+  onDeletePreset,
   onUpdateDevelop,
   onResetDevelop,
   onUpdateCurveChannel,
@@ -115,6 +133,7 @@ export function InspectorPanel({
   onToggleZoneMaskOverlay,
   onRunAutoSegment,
   onLinkOrCreateZoneLayer,
+  onSplitSkinLayers,
 }: InspectorPanelProps) {
   const [developOpen, setDevelopOpen] = useState(true);
   const [curvesOpen, setCurvesOpen] = useState(false);
@@ -221,6 +240,15 @@ export function InspectorPanel({
             {selectedLayer ? selectedLayer.name : "Auto-crear al ajustar"}
           </span>
         </div>
+
+        {/* Reusable Studio Presets */}
+        <PresetsPanel
+          presets={presets}
+          activePresetId={activePresetId}
+          onApplyPreset={onApplyPreset}
+          onSavePreset={onSavePreset}
+          onDeletePreset={onDeletePreset}
+        />
 
         {/* BLOCK 1: Revelado y Color */}
         <section className="overflow-hidden rounded border border-[#272521] bg-[#17171b]">
@@ -708,7 +736,12 @@ export function InspectorPanel({
                 const hasActiveValues = (() => {
                   if (zone === "skin") {
                     const p = params as ZoneParamsMap["skin"];
-                    return p.smoothing > 0 || p.evenTone > 0 || p.shineControl > 0;
+                    return (
+                      p.smoothing > 0 ||
+                      p.evenTone > 0 ||
+                      p.shineControl > 0 ||
+                      (p.blemishCleanup ?? 0) > 0
+                    );
                   }
                   if (zone === "eyes") {
                     const p = params as ZoneParamsMap["eyes"];
@@ -767,26 +800,19 @@ export function InspectorPanel({
                         {zone === "skin" && (
                           <>
                             <PrecisionSlider
-                              id="zone-skin-smooth"
-                              label="Suavizado"
-                              value={(params as ZoneParamsMap["skin"]).smoothing}
+                              id="zone-skin-blemish"
+                              label="Limpieza (imperfecciones)"
+                              value={(params as ZoneParamsMap["skin"]).blemishCleanup ?? 0}
                               min={0}
                               max={100}
                               suffix="%"
-                              onChange={(v) => onUpdateZoneParams("skin", { smoothing: v })}
-                            />
-                            <PrecisionSlider
-                              id="zone-skin-even"
-                              label="Unificar tono"
-                              value={(params as ZoneParamsMap["skin"]).evenTone}
-                              min={0}
-                              max={100}
-                              suffix="%"
-                              onChange={(v) => onUpdateZoneParams("skin", { evenTone: v })}
+                              onChange={(v) =>
+                                onUpdateZoneParams("skin", { blemishCleanup: v })
+                              }
                             />
                             <PrecisionSlider
                               id="zone-skin-shine"
-                              label="Control de brillos"
+                              label="Limpieza (brillos locales)"
                               value={(params as ZoneParamsMap["skin"]).shineControl}
                               min={0}
                               max={100}
@@ -795,6 +821,34 @@ export function InspectorPanel({
                                 onUpdateZoneParams("skin", { shineControl: v })
                               }
                             />
+                            <PrecisionSlider
+                              id="zone-skin-smooth"
+                              label="Suavidad (frecuencias)"
+                              value={(params as ZoneParamsMap["skin"]).smoothing}
+                              min={0}
+                              max={100}
+                              suffix="%"
+                              onChange={(v) => onUpdateZoneParams("skin", { smoothing: v })}
+                            />
+                            <PrecisionSlider
+                              id="zone-skin-even"
+                              label="Matizador entre tonos"
+                              value={(params as ZoneParamsMap["skin"]).evenTone}
+                              min={0}
+                              max={100}
+                              suffix="%"
+                              onChange={(v) => onUpdateZoneParams("skin", { evenTone: v })}
+                            />
+                            <button
+                              type="button"
+                              id="btn-split-skin-layers"
+                              onClick={onSplitSkinLayers}
+                              title="Crea 3 capas separadas en el stack: Limpieza, Suavidad (HF/LF) y Matizador"
+                              className="flex w-full items-center justify-center gap-1.5 rounded border border-[#272521] bg-[#1b1b1f] py-1 text-[10px] font-medium text-[#d4d4dc] transition-colors hover:border-[#c6a87c]/60 hover:text-[#d6be99]"
+                            >
+                              <Layers className="h-3 w-3 text-[#c6a87c]" />
+                              <span>Separar piel en 3 capas</span>
+                            </button>
                           </>
                         )}
 
@@ -971,10 +1025,22 @@ export function InspectorPanel({
         </section>
       </div>
 
-      {/* Footer status: Ready for local AI backends */}
-      <div className="flex items-center justify-between border-t border-[#272521] bg-[#111114] px-3 py-2 text-[10px] text-[#6f6f7a]">
+      {/* Footer status: Toggle between real MediaPipe Tasks Vision & offline Local fallback */}
+      <div className="flex items-center justify-between gap-2 border-t border-[#272521] bg-[#111114] px-3 py-2 text-[10px] text-[#6f6f7a]">
         <span className="truncate font-mono">{providerId}</span>
-        <span className="shrink-0 text-[#8e8b84]">ONNX / MediaPipe ready</span>
+        <button
+          type="button"
+          id="btn-toggle-ai-provider"
+          onClick={onToggleAiMode}
+          title="Alternar entre segmentación real MediaPipe Tasks Vision y modo offline local"
+          className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9.5px] uppercase transition-colors ${
+            aiMode === "mediapipe"
+              ? "border-[#c6a87c]/60 bg-[#c6a87c]/15 text-[#d6be99]"
+              : "border-[#272521] bg-[#1b1b1f] text-[#a6a299] hover:text-[#efece6]"
+          }`}
+        >
+          {aiMode === "mediapipe" ? "MediaPipe" : "Local"}
+        </button>
       </div>
     </aside>
   );

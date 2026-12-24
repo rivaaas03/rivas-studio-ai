@@ -34,7 +34,14 @@ function normalizeLayer(raw: Partial<EditorLayer>): EditorLayer {
     detail: { ...DEFAULT_DETAIL, ...(raw.detail ?? {}) },
     effects: { ...DEFAULT_EFFECTS, ...(raw.effects ?? {}) },
     zoneParams: {
-      skin: { ...DEFAULT_ZONE_PARAMS.skin, ...(raw.zoneParams?.skin ?? {}) },
+      skin: {
+        ...DEFAULT_ZONE_PARAMS.skin,
+        ...(raw.zoneParams?.skin ?? {}),
+        blemishCleanup:
+          typeof raw.zoneParams?.skin?.blemishCleanup === "number"
+            ? raw.zoneParams.skin.blemishCleanup
+            : 0,
+      },
       eyes: { ...DEFAULT_ZONE_PARAMS.eyes, ...(raw.zoneParams?.eyes ?? {}) },
       clothing: {
         ...DEFAULT_ZONE_PARAMS.clothing,
@@ -45,14 +52,17 @@ function normalizeLayer(raw: Partial<EditorLayer>): EditorLayer {
         ...(raw.zoneParams?.background ?? {}),
       },
     },
-    mask: raw.mask ?? {
-      enabled: false,
-      overlayVisible: false,
-      dataUrl: "",
-      width: 160,
-      height: 200,
-      source: "full",
-      revision: 1,
+    mask: {
+      enabled: raw.mask?.enabled ?? false,
+      overlayVisible: raw.mask?.overlayVisible ?? false,
+      dataUrl: raw.mask?.dataUrl ?? "",
+      width: raw.mask?.width ?? 160,
+      height: raw.mask?.height ?? 200,
+      feather: typeof raw.mask?.feather === "number" ? raw.mask.feather : 0,
+      expand: typeof raw.mask?.expand === "number" ? raw.mask.expand : 0,
+      source: raw.mask?.source ?? "full",
+      zone: raw.mask?.zone,
+      revision: typeof raw.mask?.revision === "number" ? raw.mask.revision : 1,
     },
     createdAt: raw.createdAt ?? new Date().toISOString(),
   };

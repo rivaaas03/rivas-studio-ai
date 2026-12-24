@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Brush,
+  Eye,
   Hand,
   ImagePlus,
   Loader2,
@@ -26,7 +27,9 @@ interface CanvasViewportProps {
   viewMode: ViewMode;
   brush: BrushToolState;
   splitPosition: number;
+  hasMaskOverlay: boolean;
   onSplitChange: (pos: number) => void;
+  onToggleActiveMaskOverlay: () => void;
   onHistogramUpdate: (data: HistogramData) => void;
   onBrushStroke: (normX: number, normY: number) => void;
   onDropFiles: (files: FileList) => void;
@@ -40,7 +43,9 @@ export function CanvasViewport({
   viewMode,
   brush,
   splitPosition,
+  hasMaskOverlay,
   onSplitChange,
+  onToggleActiveMaskOverlay,
   onHistogramUpdate,
   onBrushStroke,
   onDropFiles,
@@ -54,6 +59,8 @@ export function CanvasViewport({
   const sideBeforeRef = useRef<HTMLCanvasElement | null>(null);
   const sideAfterRef = useRef<HTMLCanvasElement | null>(null);
   const renderTokenRef = useRef(0);
+
+  const [holdOriginal, setHoldOriginal] = useState(false);
 
   const [rendering, setRendering] = useState(false);
   const [renderedSize, setRenderedSize] = useState<{ w: number; h: number }>({
@@ -453,22 +460,23 @@ export function CanvasViewport({
                 className="block h-full w-full object-contain"
               />
 
-              {/* Before (untouched RAW clipped to left side in split mode) */}
+              {/* Before (untouched RAW clipped to left side in split mode or full when holding Antes) */}
               <canvas
                 ref={beforeCanvasRef}
                 className={`pointer-events-none absolute inset-0 block h-full w-full object-contain ${
-                  viewMode === "split" ? "opacity-100" : "opacity-0"
+                  holdOriginal || viewMode === "split" ? "opacity-100" : "opacity-0"
                 }`}
                 style={{
-                  clipPath:
-                    viewMode === "split"
+                  clipPath: holdOriginal
+                    ? undefined
+                    : viewMode === "split"
                       ? `inset(0 ${100 - splitPosition}% 0 0)`
                       : undefined,
                 }}
               />
 
               {/* Split comparator handle */}
-              {viewMode === "split" && (
+              {viewMode === "split" && !holdOriginal && (
                 <>
                   <div
                     className="pointer-events-none absolute inset-y-0 z-10 w-[1px] bg-[#efece6]/90 shadow-[0_0_8px_rgba(0,0,0,0.8)]"
@@ -497,6 +505,12 @@ export function CanvasViewport({
                     Después
                   </span>
                 </>
+              )}
+
+              {holdOriginal && (
+                <span className="pointer-events-none absolute left-2.5 top-2.5 z-20 rounded bg-black/80 px-2 py-0.5 text-[10px] font-medium tracking-[0.04em] text-[#efece6] uppercase">
+                  Original (Antes)
+                </span>
               )}
 
               {/* Live Brush Cursor Ring */}
@@ -528,8 +542,8 @@ export function CanvasViewport({
 
       {/* Bottom Canvas Status & Zoom Bar */}
       <div className="flex h-8 shrink-0 items-center justify-between border-t border-[#272521] bg-[#111114] px-3 text-[10.5px] text-[#8e8b84]">
-        <div className="flex items-center gap-3">
-          <span className="truncate max-w-[160px] font-medium text-[#d4d4dc]">
+        <div className="flex items-center gap-2.5">
+          <span className="truncate max-w-[150px] font-medium text-[#d4d4dc]">
             {photo.name}
           </span>
           <span className="hidden font-mono tabular-nums text-[#6f6f7a] sm:inline">
@@ -538,6 +552,43 @@ export function CanvasViewport({
           <span className="hidden items-center gap-1 font-mono tabular-nums text-[#6f6f7a] md:inline-flex">
             {layersApplied} {layersApplied === 1 ? "capa activa" : "capas activas"}
           </span>
+
+          {/* Quick studio comparison buttons */}
+          {viewMode !== "side-by-side" && (
+            <button
+              type="button"
+              id="btn-hold-before"
+              onMouseDown={() => setHoldOriginal(true)}
+              onMouseUp={() => setHoldOriginal(false)}
+              onMouseLeave={() => setHoldOriginal(false)}
+              onTouchStart={() => setHoldOriginal(true)}
+              onTouchEnd={() => setHoldOriginal(false)}
+              title="Mantén pulsado para ver el original sin editar"
+              className={`rounded border px-1.5 py-[1px] text-[10px] font-medium transition-colors ${
+                holdOriginal
+                  ? "border-[#c6a87c] bg-[#c6a87c]/20 text-[#efece6]"
+                  : "border-[#272521] bg-[#1b1b1f] text-[#a6a299] hover:text-[#efece6]"
+              }`}
+            >
+              Antes
+            </button>
+          )}
+
+          <button
+            type="button"
+            id="btn-canvas-mask-toggle"
+            onClick={onToggleActiveMaskOverlay}
+            title="Mostrar/ocultar máscara de la capa activa (tecla M)"
+            className={`inline-flex items-center gap-1 rounded border px-1.5 py-[1px] text-[10px] font-medium transition-colors ${
+              hasMaskOverlay
+                ? "border-[#e03e3e]/70 bg-[#e03e3e]/20 text-[#f7c5c5]"
+                : "border-[#272521] bg-[#1b1b1f] text-[#a6a299] hover:text-[#efece6]"
+            }`}
+          >
+            <Eye className="h-2.5 w-2.5" />
+            <span>Máscara</span>
+          </button>
+
           {brush.active && (
             <span className="inline-flex items-center gap-1 rounded border border-[#c6a87c]/40 bg-[#c6a87c]/10 px-1.5 py-[1px] text-[10px] font-medium text-[#d6be99]">
               <Brush className="h-2.5 w-2.5" />
@@ -553,7 +604,7 @@ export function CanvasViewport({
 
         <div className="flex items-center gap-1">
           <span className="mr-2 hidden font-mono text-[9.5px] text-[#5c5c68] xl:inline">
-            Motor IA: {providerLabel}
+            IA: {providerLabel}
           </span>
 
           <button
