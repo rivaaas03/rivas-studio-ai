@@ -84,9 +84,14 @@ interface InspectorPanelProps {
   providerId: string;
   aiMode: "mediapipe" | "simulated";
   onToggleAiMode: () => void;
+  showShadowClipping?: boolean;
+  showHighlightClipping?: boolean;
+  onToggleShadowClipping?: () => void;
+  onToggleHighlightClipping?: () => void;
   presets: StudioPreset[];
   activePresetId: string | null;
   onApplyPreset: (preset: StudioPreset) => void;
+  onHoverPreset?: (preset: StudioPreset | null) => void;
   onSavePreset: (name: string) => void;
   onDeletePreset: (presetId: string) => void;
   onUpdateDevelop: (patch: Partial<DevelopParams>) => void;
@@ -151,9 +156,14 @@ export function InspectorPanel({
   providerId,
   aiMode,
   onToggleAiMode,
+  showShadowClipping,
+  showHighlightClipping,
+  onToggleShadowClipping,
+  onToggleHighlightClipping,
   presets,
   activePresetId,
   onApplyPreset,
+  onHoverPreset,
   onSavePreset,
   onDeletePreset,
   onUpdateDevelop,
@@ -374,12 +384,19 @@ export function InspectorPanel({
             ======================================================= */}
         {activeMode === "develop" && (
           <div>
-            <Histogram data={histogram} />
+            <Histogram
+              data={histogram}
+              showShadowClipping={showShadowClipping}
+              showHighlightClipping={showHighlightClipping}
+              onToggleShadowClipping={onToggleShadowClipping}
+              onToggleHighlightClipping={onToggleHighlightClipping}
+            />
 
             <PresetsPanel
               presets={presets}
               activePresetId={activePresetId}
               onApplyPreset={onApplyPreset}
+              onHoverPreset={onHoverPreset}
               onSavePreset={onSavePreset}
               onDeletePreset={onDeletePreset}
             />

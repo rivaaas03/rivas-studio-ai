@@ -33,6 +33,9 @@ interface CanvasViewportProps {
   splitPosition: number;
   hasMaskOverlay: boolean;
   isInteracting?: boolean;
+  isPresetPreview?: boolean;
+  showShadowClipping?: boolean;
+  showHighlightClipping?: boolean;
   onSplitChange: (pos: number) => void;
   onToggleActiveMaskOverlay: () => void;
   onHistogramUpdate: (data: HistogramData) => void;
@@ -50,6 +53,9 @@ export function CanvasViewport({
   splitPosition,
   hasMaskOverlay,
   isInteracting = false,
+  isPresetPreview = false,
+  showShadowClipping = false,
+  showHighlightClipping = false,
   onSplitChange,
   onToggleActiveMaskOverlay,
   onHistogramUpdate,
@@ -62,6 +68,8 @@ export function CanvasViewport({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const beforeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const afterCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const clippingCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const clippingRafRef = useRef<number | null>(null);
   const sideBeforeRef = useRef<HTMLCanvasElement | null>(null);
   const sideAfterRef = useRef<HTMLCanvasElement | null>(null);
   const renderTokenRef = useRef(0);
@@ -140,30 +148,48 @@ export function CanvasViewport({
   });
   const imageFrameRef = useRef<HTMLDivElement | null>(null);
 
-  // Track Spacebar for temporary hand pan tool
+  // Track Spacebar (pan) and Q / \ (hold to compare Original without losing zoom/pan)
   useEffect(() => {
+    const isTypingTarget = (target: EventTarget | null) =>
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement;
+
     const down = (e: KeyboardEvent) => {
-      if (
-        e.code === "Space" &&
-        !(e.target instanceof HTMLInputElement) &&
-        !(e.target instanceof HTMLTextAreaElement) &&
-        !(e.target instanceof HTMLSelectElement)
-      ) {
+      if (isTypingTarget(e.target)) return;
+      if (e.code === "Space") {
         e.preventDefault();
         setSpaceHeld(true);
+      } else if (
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        (e.key.toLowerCase() === "q" || e.key === "\\")
+      ) {
+        e.preventDefault();
+        setHoldOriginal(true);
       }
     };
     const up = (e: KeyboardEvent) => {
       if (e.code === "Space") {
         setSpaceHeld(false);
         setIsPanning(false);
+      } else if (e.key.toLowerCase() === "q" || e.key === "\\") {
+        setHoldOriginal(false);
       }
+    };
+    const onBlur = () => {
+      setSpaceHeld(false);
+      setIsPanning(false);
+      setHoldOriginal(false);
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
+    window.addEventListener("blur", onBlur);
     return () => {
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", onBlur);
     };
   }, []);
 
@@ -203,6 +229,65 @@ export function CanvasViewport({
   } | null>(null);
   const lastDrawTsRef = useRef(0);
 
+  const scheduleClippingOverlay = useCallback(
+    (sourceCanvas: HTMLCanvasElement | null, shadowsOn: boolean, highlightsOn: boolean) => {
+      if (clippingRafRef.current !== null) {
+        window.cancelAnimationFrame(clippingRafRef.current);
+        clippingRafRef.current = null;
+      }
+      const overlay = clippingCanvasRef.current;
+      if (!overlay) return;
+      if (!sourceCanvas || (!shadowsOn && !highlightsOn) || sourceCanvas.width === 0) {
+        const octx = overlay.getContext("2d");
+        octx?.clearRect(0, 0, overlay.width, overlay.height);
+        return;
+      }
+
+      clippingRafRef.current = window.requestAnimationFrame(() => {
+        clippingRafRef.current = null;
+        const maxSide = 420;
+        const scale =
+          Math.max(sourceCanvas.width, sourceCanvas.height) > maxSide
+            ? maxSide / Math.max(sourceCanvas.width, sourceCanvas.height)
+            : 1;
+        const cw = Math.max(1, Math.round(sourceCanvas.width * scale));
+        const ch = Math.max(1, Math.round(sourceCanvas.height * scale));
+        if (overlay.width !== cw || overlay.height !== ch) {
+          overlay.width = cw;
+          overlay.height = ch;
+        }
+        const octx = overlay.getContext("2d", { willReadFrequently: true });
+        if (!octx) return;
+        octx.clearRect(0, 0, cw, ch);
+        octx.drawImage(sourceCanvas, 0, 0, cw, ch);
+        const img = octx.getImageData(0, 0, cw, ch);
+        const d = img.data;
+        for (let i = 0; i < d.length; i += 4) {
+          const r = d[i];
+          const g = d[i + 1];
+          const b = d[i + 2];
+          const maxC = r > g ? (r > b ? r : b) : g > b ? g : b;
+          const minC = r < g ? (r < b ? r : b) : g < b ? g : b;
+          if (highlightsOn && maxC >= 253) {
+            d[i] = 239;
+            d[i + 1] = 68;
+            d[i + 2] = 68;
+            d[i + 3] = 205;
+          } else if (shadowsOn && minC <= 2 && maxC <= 6) {
+            d[i] = 59;
+            d[i + 1] = 130;
+            d[i + 2] = 246;
+            d[i + 3] = 205;
+          } else {
+            d[i + 3] = 0;
+          }
+        }
+        octx.putImageData(img, 0, 0);
+      });
+    },
+    []
+  );
+
   // Clean up any pending rAF on unmount
   useEffect(() => {
     return () => {
@@ -210,8 +295,18 @@ export function CanvasViewport({
         window.cancelAnimationFrame(renderRafRef.current);
         renderRafRef.current = null;
       }
+      if (clippingRafRef.current !== null) {
+        window.cancelAnimationFrame(clippingRafRef.current);
+        clippingRafRef.current = null;
+      }
     };
   }, []);
+
+  // Recompute clipping overlay immediately when toggles change without re-running layer stack
+  useEffect(() => {
+    const src = viewMode === "side-by-side" ? sideAfterRef.current : afterCanvasRef.current;
+    scheduleClippingOverlay(src, showShadowClipping, showHighlightClipping);
+  }, [showShadowClipping, showHighlightClipping, viewMode, renderDebug.version, scheduleClippingOverlay]);
 
   // Zero-delay rAF render pipeline keyed explicitly on photo + renderKey + viewMode + isInteracting:
   // - Cancels stale pending rAF frames whenever a newer renderKey arrives
@@ -385,6 +480,33 @@ export function CanvasViewport({
     setPan({ x: 0, y: 0 });
   };
 
+  // Smart 100% toggle: zooms to 2x anchored on cursor (or face region 0.5, 0.34), toggles back to Fit
+  const toggleSmartZoomAtPoint = (clientX?: number, clientY?: number) => {
+    if (zoom > 1.05) {
+      resetView();
+      return;
+    }
+    const targetZoom = 2;
+    const frame = imageFrameRef.current;
+    if (!frame) {
+      setZoom(targetZoom);
+      setPan({ x: 0, y: 0 });
+      return;
+    }
+    const rect = frame.getBoundingClientRect();
+    const clickX = clientX !== undefined ? clientX : rect.left + rect.width * 0.5;
+    const clickY = clientY !== undefined ? clientY : rect.top + rect.height * 0.34;
+    const offsetX = rect.left + rect.width * 0.5 - clickX;
+    const offsetY = rect.top + rect.height * 0.5 - clickY;
+    const maxPanX = rect.width * 0.65;
+    const maxPanY = rect.height * 0.65;
+    setZoom(targetZoom);
+    setPan({
+      x: clamp(Math.round(offsetX * (targetZoom - 1)), -maxPanX, maxPanX),
+      y: clamp(Math.round(offsetY * (targetZoom - 1)), -maxPanY, maxPanY),
+    });
+  };
+
   const activeBrushPx = Math.max(8, brush.size * brushCursor.minDim);
 
   const canBrushNow = brush.active && !spaceHeld && viewMode !== "side-by-side" && Boolean(photo);
@@ -486,6 +608,13 @@ export function CanvasViewport({
                 : "cursor-default"
         }`}
       >
+        {/* Discreet Preset Hover Preview indicator */}
+        {isPresetPreview && (
+          <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 rounded-full border border-[#fc5f2b]/50 bg-[#18181b]/92 px-3 py-1 font-mono text-[10.5px] tracking-[-0.006em] text-[#fc5f2b] backdrop-blur-md">
+            Vista previa preset
+          </div>
+        )}
+
         {/* Drag-file overlay */}
         {isDragOverFile && (
           <div className="pointer-events-none absolute inset-3 z-30 flex items-center justify-center rounded-[15px] border border-dashed border-[#fc5f2b] bg-[#111113]/75 backdrop-blur-[2px]">
@@ -556,6 +685,10 @@ export function CanvasViewport({
                 }
               }}
               onMouseLeave={() => setBrushCursor((c) => ({ ...c, visible: false }))}
+              onDoubleClick={(e) => {
+                if (canBrushNow || spaceHeld) return;
+                toggleSmartZoomAtPoint(e.clientX, e.clientY);
+              }}
               className="relative flex max-h-full max-w-full items-center justify-center overflow-hidden rounded-[5px] border border-white/[0.08] bg-[#0b0b0d]"
               style={{
                 aspectRatio: `${photo.width || renderedSize.w} / ${photo.height || renderedSize.h}`,
@@ -572,6 +705,21 @@ export function CanvasViewport({
                 data-pixels-modified={String(renderDebug.modified)}
                 data-mean-delta={renderDebug.meanDelta.toFixed(2)}
                 className="block h-full w-full object-contain"
+              />
+
+              {/* Non-destructive Clipping Overlay (Shadows blue / Highlights red) */}
+              <canvas
+                ref={clippingCanvasRef}
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-0 block h-full w-full object-contain ${
+                  (showShadowClipping || showHighlightClipping) && !holdOriginal
+                    ? "opacity-100"
+                    : "opacity-0"
+                }`}
+                style={{
+                  clipPath:
+                    viewMode === "split" ? `inset(0 0 0 ${splitPosition}%)` : undefined,
+                }}
               />
 
               {/* Before (untouched RAW clipped to left side in split mode or full when holding Antes) */}
@@ -766,13 +914,16 @@ export function CanvasViewport({
           </button>
           <button
             type="button"
-            onClick={() => {
-              setZoom(2);
-              setPan({ x: 0, y: 0 });
-            }}
-            className="rounded-[7.5px] px-2 py-0.5 font-mono text-[11px] font-normal tracking-[-0.006em] text-[#a1a1aa] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
+            id="btn-smart-zoom"
+            onClick={() => toggleSmartZoomAtPoint()}
+            title="Acercar 100% al rostro o volver a Fit (también doble clic en la foto)"
+            className={`shrink-0 rounded-[7.5px] px-2 py-0.5 font-mono text-[11px] font-normal tracking-[-0.006em] transition-colors ${
+              zoom > 1.05
+                ? "text-[#fc5f2b]"
+                : "text-[#a1a1aa] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
+            }`}
           >
-            200%
+            {zoom > 1.05 ? "Fit" : "100%"}
           </button>
           {(zoom !== 1 || pan.x !== 0 || pan.y !== 0) && (
             <button

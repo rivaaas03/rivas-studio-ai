@@ -3,7 +3,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Images, Layers, Loader2, SlidersHorizontal } from "lucide-react";
 import {
+  AdjustmentBlockSelection,
   BrushToolState,
+  ClipboardAdjustments,
   ColorEditorParams,
   ColorWheelId,
   ColorWheelValue,
@@ -77,6 +79,7 @@ import { Filmstrip } from "./Filmstrip";
 import { InspectorPanel } from "./InspectorPanel";
 import { ExportModal } from "./ExportModal";
 import { SyncModal } from "./SyncModal";
+import { PasteAdjustmentsModal } from "./PasteAdjustmentsModal";
 import { ToastStack } from "./Toast";
 import { StudioInteractionContext } from "./PrecisionSlider";
 
@@ -111,6 +114,15 @@ export function StudioEditor() {
   const [brush, setBrush] = useState<BrushToolState>(DEFAULT_BRUSH);
   const [segmentingZone, setSegmentingZone] = useState<ZoneId | null>(null);
   const [isInteracting, setIsInteracting] = useState(false);
+  const [selectedPhotoIds, setSelectedPhotoIds] = useState<string[]>([]);
+  const [clipboardAdj, setClipboardAdj] = useState<ClipboardAdjustments | null>(null);
+  const [pasteModal, setPasteModal] = useState<{
+    open: boolean;
+    mode: "copy" | "paste";
+  }>({ open: false, mode: "copy" });
+  const [showShadowClipping, setShowShadowClipping] = useState(false);
+  const [showHighlightClipping, setShowHighlightClipping] = useState(false);
+  const [previewPreset, setPreviewPreset] = useState<StudioPreset | null>(null);
   const [saveStatus, setSaveStatus] = useState<"saved" | "saving" | "warning" | "idle">("idle");
   const [exportOpen, setExportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -193,8 +205,13 @@ export function StudioEditor() {
   }, [isInteracting]);
 
   // Debounced autosave to localStorage (paused during active drags to prevent stutter)
+  const hasHydratedRef = useRef(false);
   useEffect(() => {
     if (!project || booting || isInteracting) return;
+    const savingTimer = hasHydratedRef.current
+      ? window.setTimeout(() => setSaveStatus("saving"), 0)
+      : null;
+    hasHydratedRef.current = true;
     const timer = window.setTimeout(() => {
       const res = saveProjectToLocalStorage(project);
       if (res.ok) {
@@ -205,7 +222,10 @@ export function StudioEditor() {
         setSaveStatus("idle");
       }
     }, 550);
-    return () => window.clearTimeout(timer);
+    return () => {
+      if (savingTimer !== null) window.clearTimeout(savingTimer);
+      window.clearTimeout(timer);
+    };
   }, [project, booting, isInteracting]);
 
   const activePhoto = useMemo(
@@ -220,6 +240,53 @@ export function StudioEditor() {
     if (!activePhoto) return null;
     return resolveTargetLayer(activePhoto);
   }, [activePhoto]);
+
+  // Non-destructive Canvas photo clone applying hovered preset without mutating project or localStorage
+  const displayPhoto = useMemo(() => {
+    if (!activePhoto || !previewPreset) return activePhoto;
+    const developPatch = { ...DEFAULT_DEVELOP, ...previewPreset.develop };
+    const curvesPatch = previewPreset.curves
+      ? cloneCurves({ ...createDefaultCurves(), ...previewPreset.curves })
+      : createDefaultCurves();
+    const colorWheelsPatch = previewPreset.colorWheels
+      ? cloneColorWheels(previewPreset.colorWheels)
+      : createDefaultColorWheels();
+    const colorEditorPatch = previewPreset.colorEditor
+      ? cloneColorEditor(previewPreset.colorEditor)
+      : createDefaultColorEditor();
+    const detailPatch = { ...DEFAULT_DETAIL, ...(previewPreset.detail ?? {}) };
+    const effectsPatch = { ...DEFAULT_EFFECTS, ...(previewPreset.effects ?? {}) };
+
+    if (activePhoto.layers.length === 0) {
+      const virtual = createDefaultLayer("color", {
+        name: previewPreset.name,
+        develop: developPatch,
+        curves: curvesPatch,
+        colorWheels: colorWheelsPatch,
+        colorEditor: colorEditorPatch,
+        detail: detailPatch,
+        effects: effectsPatch,
+      });
+      return { ...activePhoto, layers: [virtual], selectedLayerId: virtual.id };
+    }
+    const targetId = resolveTargetLayer(activePhoto)?.id ?? activePhoto.layers[0].id;
+    return {
+      ...activePhoto,
+      layers: activePhoto.layers.map((l) =>
+        l.id === targetId
+          ? {
+              ...l,
+              develop: developPatch,
+              curves: curvesPatch,
+              colorWheels: colorWheelsPatch,
+              colorEditor: colorEditorPatch,
+              detail: detailPatch,
+              effects: effectsPatch,
+            }
+          : l
+      ),
+    };
+  }, [activePhoto, previewPreset]);
 
   // Update helper scoped to active photo
   const updateActivePhoto = useCallback(
@@ -246,7 +313,20 @@ export function StudioEditor() {
     setProject((prev) => (prev ? { ...prev, name, updatedAt: new Date().toISOString() } : prev));
   }, []);
 
-  const handleSelectPhoto = useCallback((photoId: string) => {
+  const handleToggleBatchPhoto = useCallback((photoId: string) => {
+    setSelectedPhotoIds((prev) =>
+      prev.includes(photoId) ? prev.filter((id) => id !== photoId) : [...prev, photoId]
+    );
+  }, []);
+
+  const handleSelectPhoto = useCallback((photoId: string, multiToggle = false) => {
+    if (multiToggle) {
+      setSelectedPhotoIds((prev) =>
+        prev.includes(photoId) ? prev.filter((id) => id !== photoId) : [...prev, photoId]
+      );
+      return;
+    }
+    setPreviewPreset(null);
     setProject((prev) => (prev ? { ...prev, activePhotoId: photoId } : prev));
   }, []);
 
@@ -1230,133 +1310,193 @@ export function StudioEditor() {
     [activePhoto, findZoneLayerId, handleAddLayer, pushToast, updateActivePhoto]
   );
 
+  // Batch Copy / Paste adjustments (excludes AI skin masks by default unless explicitly checked)
+  const applyBlocksToPhoto = useCallback(
+    async (
+      target: PhotoAsset,
+      srcLayer: EditorLayer,
+      srcLayers: EditorLayer[],
+      srcName: string,
+      blocks: AdjustmentBlockSelection,
+      replaceStructure = false
+    ): Promise<PhotoAsset> => {
+      if (replaceStructure) {
+        const newLayers: EditorLayer[] = [];
+        for (const sl of srcLayers) {
+          let mask = sl.mask;
+          if (blocks.zones && sl.type !== "color") {
+            const seg = await segmentImageZone(target.src, sl.type, {
+              sampleKey: target.sampleKey,
+              resolution: 256,
+            });
+            mask = seg.mask;
+          }
+          const cloned = cloneLayerForSync(sl, mask);
+          if (!blocks.develop) cloned.develop = { ...DEFAULT_DEVELOP };
+          if (!blocks.curves) cloned.curves = createDefaultCurves();
+          if (!blocks.colorWheels) cloned.colorWheels = createDefaultColorWheels();
+          if (!blocks.colorEditor) cloned.colorEditor = createDefaultColorEditor();
+          if (!blocks.detailEffects) {
+            cloned.detail = { ...DEFAULT_DETAIL };
+            cloned.effects = { ...DEFAULT_EFFECTS };
+          }
+          if (!blocks.zones) {
+            cloned.zoneParams = {
+              skin: { ...DEFAULT_ZONE_PARAMS.skin },
+              eyes: { ...DEFAULT_ZONE_PARAMS.eyes },
+              clothing: { ...DEFAULT_ZONE_PARAMS.clothing },
+              background: { ...DEFAULT_ZONE_PARAMS.background },
+            };
+          }
+          newLayers.push(cloned);
+        }
+        return {
+          ...target,
+          layers: newLayers,
+          selectedLayerId: newLayers[0]?.id ?? null,
+          syncedFrom: srcName,
+          updatedAt: new Date().toISOString(),
+        };
+      }
+
+      const updatedLayers = [...target.layers];
+      const wantsColorBlock =
+        blocks.develop ||
+        blocks.curves ||
+        blocks.colorWheels ||
+        blocks.colorEditor ||
+        blocks.detailEffects;
+
+      if (wantsColorBlock) {
+        const idx = updatedLayers.findIndex(
+          (l) => l.type === "color" && !(l.mask.enabled && l.mask.dataUrl)
+        );
+        if (idx >= 0) {
+          const cur = updatedLayers[idx];
+          updatedLayers[idx] = {
+            ...cur,
+            develop: blocks.develop ? { ...srcLayer.develop } : cur.develop,
+            curves: blocks.curves ? cloneCurves(srcLayer.curves) : cur.curves,
+            colorWheels: blocks.colorWheels
+              ? cloneColorWheels(srcLayer.colorWheels)
+              : cur.colorWheels,
+            colorEditor: blocks.colorEditor
+              ? cloneColorEditor(srcLayer.colorEditor)
+              : cur.colorEditor,
+            detail: blocks.detailEffects
+              ? { ...DEFAULT_DETAIL, ...(srcLayer.detail ?? {}) }
+              : cur.detail,
+            effects: blocks.detailEffects
+              ? { ...DEFAULT_EFFECTS, ...(srcLayer.effects ?? {}) }
+              : cur.effects,
+          };
+        } else {
+          updatedLayers.unshift(
+            createDefaultLayer("color", {
+              name: srcLayer.name,
+              develop: blocks.develop ? { ...srcLayer.develop } : { ...DEFAULT_DEVELOP },
+              curves: blocks.curves ? cloneCurves(srcLayer.curves) : createDefaultCurves(),
+              colorWheels: blocks.colorWheels
+                ? cloneColorWheels(srcLayer.colorWheels)
+                : createDefaultColorWheels(),
+              colorEditor: blocks.colorEditor
+                ? cloneColorEditor(srcLayer.colorEditor)
+                : createDefaultColorEditor(),
+              detail: blocks.detailEffects
+                ? { ...DEFAULT_DETAIL, ...(srcLayer.detail ?? {}) }
+                : { ...DEFAULT_DETAIL },
+              effects: blocks.detailEffects
+                ? { ...DEFAULT_EFFECTS, ...(srcLayer.effects ?? {}) }
+                : { ...DEFAULT_EFFECTS },
+            })
+          );
+        }
+      }
+
+      if (blocks.zones) {
+        for (const zone of ["skin", "eyes", "clothing", "background"] as ZoneId[]) {
+          const srcZone = [...srcLayers].reverse().find((l) => l.type === zone);
+          if (!srcZone) continue;
+          const seg = await segmentImageZone(target.src, zone, {
+            sampleKey: target.sampleKey,
+            resolution: 256,
+          });
+          const idx = updatedLayers.findIndex((l) => l.type === zone);
+          if (idx >= 0) {
+            updatedLayers[idx] = {
+              ...updatedLayers[idx],
+              zoneParams: {
+                ...updatedLayers[idx].zoneParams,
+                [zone]: { ...srcZone.zoneParams[zone] },
+              },
+              mask: seg.mask,
+            };
+          } else {
+            updatedLayers.push(
+              createDefaultLayer(zone, {
+                name: srcZone.name,
+                mask: seg.mask,
+                zoneParams: { [zone]: { ...srcZone.zoneParams[zone] } },
+              })
+            );
+          }
+        }
+      }
+
+      return {
+        ...target,
+        layers: updatedLayers,
+        syncedFrom: srcName,
+        updatedAt: new Date().toISOString(),
+      };
+    },
+    []
+  );
+
   // Batch Sync Session (Evoto workflow)
   const handleConfirmSync = useCallback(
     async (options: SyncOptions) => {
-      if (!project || !activePhoto) return;
-      const targets = project.photos.filter((p) => p.id !== activePhoto.id);
+      if (!project || !activePhoto || !selectedLayer) return;
+      const explicitIds =
+        selectedPhotoIds.length > 0
+          ? selectedPhotoIds.filter((id) => id !== activePhoto.id)
+          : null;
+      const targets = project.photos.filter((p) =>
+        p.id === activePhoto.id ? false : explicitIds ? explicitIds.includes(p.id) : true
+      );
       if (targets.length === 0) {
         setSyncOpen(false);
         return;
       }
 
+      const blocks: AdjustmentBlockSelection = options.blocks ?? {
+        develop: options.includeColor,
+        curves: options.includeColor,
+        colorWheels: options.includeColor,
+        colorEditor: options.includeColor,
+        detailEffects: options.includeColor,
+        zones: options.includeZones,
+      };
+
       setSyncing(true);
       try {
+        const targetIdSet = new Set(targets.map((t) => t.id));
         const syncedPhotos: PhotoAsset[] = [];
 
         for (const target of project.photos) {
-          if (target.id === activePhoto.id) {
+          if (!targetIdSet.has(target.id)) {
             syncedPhotos.push(target);
             continue;
           }
-
-          if (options.includeLayerStructure) {
-            const newLayers: EditorLayer[] = [];
-            for (const srcLayer of activePhoto.layers) {
-              let mask = srcLayer.mask;
-              if (options.includeZones && srcLayer.type !== "color") {
-                const seg = await segmentImageZone(target.src, srcLayer.type, {
-                  sampleKey: target.sampleKey,
-                  resolution: 256,
-                });
-                mask = seg.mask;
-              }
-              const cloned = cloneLayerForSync(srcLayer, mask);
-              if (!options.includeColor) {
-                cloned.develop = { ...DEFAULT_DEVELOP };
-                cloned.curves = createDefaultCurves();
-                cloned.colorWheels = createDefaultColorWheels();
-                cloned.colorEditor = createDefaultColorEditor();
-                cloned.detail = { ...DEFAULT_DETAIL };
-                cloned.effects = { ...DEFAULT_EFFECTS };
-              }
-              if (!options.includeZones) {
-                cloned.zoneParams = {
-                  skin: { ...DEFAULT_ZONE_PARAMS.skin },
-                  eyes: { ...DEFAULT_ZONE_PARAMS.eyes },
-                  clothing: { ...DEFAULT_ZONE_PARAMS.clothing },
-                  background: { ...DEFAULT_ZONE_PARAMS.background },
-                };
-              }
-              newLayers.push(cloned);
-            }
-            syncedPhotos.push({
-              ...target,
-              layers: newLayers,
-              selectedLayerId: newLayers[0]?.id ?? null,
-              syncedFrom: activePhoto.name,
-              updatedAt: new Date().toISOString(),
-            });
-          } else {
-            // Merge color / zone params into matching existing layers
-            const updatedLayers = [...target.layers];
-            if (options.includeColor) {
-              const srcColor = activePhoto.layers.find((l) => l.type === "color");
-              if (srcColor) {
-                const idx = updatedLayers.findIndex((l) => l.type === "color");
-                if (idx >= 0) {
-                  updatedLayers[idx] = {
-                    ...updatedLayers[idx],
-                    develop: { ...srcColor.develop },
-                    curves: cloneCurves(srcColor.curves),
-                    colorWheels: cloneColorWheels(srcColor.colorWheels),
-                    colorEditor: cloneColorEditor(srcColor.colorEditor),
-                    detail: { ...DEFAULT_DETAIL, ...(srcColor.detail ?? {}) },
-                    effects: { ...DEFAULT_EFFECTS, ...(srcColor.effects ?? {}) },
-                  };
-                } else {
-                  updatedLayers.unshift(
-                    createDefaultLayer("color", {
-                      name: srcColor.name,
-                      develop: { ...srcColor.develop },
-                      curves: cloneCurves(srcColor.curves),
-                      colorWheels: cloneColorWheels(srcColor.colorWheels),
-                      colorEditor: cloneColorEditor(srcColor.colorEditor),
-                      detail: { ...DEFAULT_DETAIL, ...(srcColor.detail ?? {}) },
-                      effects: { ...DEFAULT_EFFECTS, ...(srcColor.effects ?? {}) },
-                    })
-                  );
-                }
-              }
-            }
-            if (options.includeZones) {
-              for (const zone of ["skin", "eyes", "clothing", "background"] as ZoneId[]) {
-                const srcZone = [...activePhoto.layers]
-                  .reverse()
-                  .find((l) => l.type === zone);
-                if (!srcZone) continue;
-                const seg = await segmentImageZone(target.src, zone, {
-                  sampleKey: target.sampleKey,
-                  resolution: 256,
-                });
-                const idx = updatedLayers.findIndex((l) => l.type === zone);
-                if (idx >= 0) {
-                  updatedLayers[idx] = {
-                    ...updatedLayers[idx],
-                    zoneParams: {
-                      ...updatedLayers[idx].zoneParams,
-                      [zone]: { ...srcZone.zoneParams[zone] },
-                    },
-                    mask: seg.mask,
-                  };
-                } else {
-                  updatedLayers.push(
-                    createDefaultLayer(zone, {
-                      name: srcZone.name,
-                      mask: seg.mask,
-                      zoneParams: { [zone]: { ...srcZone.zoneParams[zone] } },
-                    })
-                  );
-                }
-              }
-            }
-            syncedPhotos.push({
-              ...target,
-              layers: updatedLayers,
-              syncedFrom: activePhoto.name,
-              updatedAt: new Date().toISOString(),
-            });
-          }
+          const updated = await applyBlocksToPhoto(
+            target,
+            selectedLayer,
+            activePhoto.layers,
+            activePhoto.name,
+            blocks,
+            options.includeLayerStructure
+          );
+          syncedPhotos.push(updated);
         }
 
         setProject((prev) =>
@@ -1382,16 +1522,92 @@ export function StudioEditor() {
         setSyncing(false);
       }
     },
-    [activePhoto, project, pushToast]
+    [activePhoto, applyBlocksToPhoto, project, pushToast, selectedLayer, selectedPhotoIds]
+  );
+
+  const handleConfirmCopyPaste = useCallback(
+    async (blocks: AdjustmentBlockSelection) => {
+      if (!activePhoto || !selectedLayer || !project) return;
+      if (pasteModal.mode === "copy") {
+        setClipboardAdj({
+          sourceName: activePhoto.name,
+          sourceLayer: cloneLayerSnapshot(selectedLayer),
+          sourceLayers: activePhoto.layers.map(cloneLayerSnapshot),
+          copiedAt: new Date().toISOString(),
+        });
+        setPasteModal((s) => ({ ...s, open: false }));
+        pushToast(`Ajustes copiados desde "${activePhoto.name}".`, "success");
+        return;
+      }
+
+      if (!clipboardAdj) {
+        setPasteModal((s) => ({ ...s, open: false }));
+        return;
+      }
+
+      const targetIds =
+        selectedPhotoIds.length > 0 ? selectedPhotoIds : [activePhoto.id];
+      const targetSet = new Set(targetIds);
+
+      try {
+        const nextPhotos: PhotoAsset[] = [];
+        for (const p of project.photos) {
+          if (!targetSet.has(p.id)) {
+            nextPhotos.push(p);
+            continue;
+          }
+          nextPhotos.push(
+            await applyBlocksToPhoto(
+              p,
+              clipboardAdj.sourceLayer,
+              clipboardAdj.sourceLayers,
+              clipboardAdj.sourceName,
+              blocks,
+              false
+            )
+          );
+        }
+        setProject((prev) =>
+          prev
+            ? {
+                ...prev,
+                photos: nextPhotos,
+                updatedAt: new Date().toISOString(),
+              }
+            : prev
+        );
+        setPasteModal((s) => ({ ...s, open: false }));
+        pushToast(
+          `Ajustes pegados en ${targetIds.length} ${
+            targetIds.length === 1 ? "fotografía" : "fotografías"
+          }.`,
+          "success"
+        );
+      } catch (err) {
+        console.error(err);
+        pushToast("No se pudieron pegar los ajustes.", "error");
+      }
+    },
+    [
+      activePhoto,
+      applyBlocksToPhoto,
+      clipboardAdj,
+      cloneLayerSnapshot,
+      pasteModal.mode,
+      project,
+      pushToast,
+      selectedLayer,
+      selectedPhotoIds,
+    ]
   );
 
   // Export final rendered image
   const handleConfirmExport = useCallback(
-    async (format: ExportFormat, quality: number) => {
+    async (format: ExportFormat, quality: number, maxEdge = 0) => {
       if (!activePhoto) return;
       setExporting(true);
       try {
-        const dataUrl = await exportRenderedPhoto(activePhoto, format, quality);
+        const dataUrl = await exportRenderedPhoto(activePhoto, format, quality, maxEdge);
         const ext =
           format === "image/png" ? "png" : format === "image/webp" ? "webp" : "jpg";
         const base = activePhoto.name.replace(/\.[^/.]+$/, "");
@@ -1461,6 +1677,23 @@ export function StudioEditor() {
         }
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "c") {
+        if (activePhoto && selectedLayer) {
+          e.preventDefault();
+          setPasteModal({ open: true, mode: "copy" });
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "v") {
+        if (!activePhoto) return;
+        e.preventDefault();
+        if (!clipboardAdj) {
+          pushToast("Primero copia ajustes con Ctrl/Cmd+Shift+C.", "warning");
+          return;
+        }
+        setPasteModal({ open: true, mode: "paste" });
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
         if (brush.active && selectedLayer) {
           e.preventDefault();
@@ -1468,9 +1701,7 @@ export function StudioEditor() {
         }
         return;
       }
-      if (e.key === "\\") {
-        setViewMode((m) => (m === "split" ? "result" : "split"));
-      } else if (e.key.toLowerCase() === "b" && selectedLayer) {
+      if (e.key.toLowerCase() === "b" && selectedLayer) {
         setBrush((b) => ({ ...b, active: !b.active }));
       } else if (e.key.toLowerCase() === "m" && selectedLayer) {
         handleToggleActiveMaskOverlay();
@@ -1478,7 +1709,16 @@ export function StudioEditor() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [brush.active, handleRedoMask, handleToggleActiveMaskOverlay, handleUndoMask, selectedLayer]);
+  }, [
+    activePhoto,
+    brush.active,
+    clipboardAdj,
+    handleRedoMask,
+    handleToggleActiveMaskOverlay,
+    handleUndoMask,
+    pushToast,
+    selectedLayer,
+  ]);
 
   const activeMaskHistory = selectedLayer
     ? maskHistoryMeta[selectedLayer.id] ?? { canUndo: false, canRedo: false }
@@ -1564,12 +1804,15 @@ export function StudioEditor() {
         {/* Main Canvas (+ horizontal Filmstrip on desktop lg:) */}
         <main className="order-1 flex h-[52dvh] min-h-[50dvh] w-full shrink-0 flex-col overflow-hidden lg:order-2 lg:h-auto lg:min-h-0 lg:flex-1 lg:shrink">
           <CanvasViewport
-            photo={activePhoto}
+            photo={displayPhoto}
             viewMode={viewMode}
             brush={brush}
             splitPosition={splitPosition}
             hasMaskOverlay={Boolean(selectedLayer?.mask.overlayVisible)}
-            isInteracting={isInteracting}
+            isInteracting={isInteracting || Boolean(previewPreset)}
+            isPresetPreview={Boolean(previewPreset)}
+            showShadowClipping={showShadowClipping}
+            showHighlightClipping={showHighlightClipping}
             onSplitChange={setSplitPosition}
             onToggleActiveMaskOverlay={handleToggleActiveMaskOverlay}
             onHistogramUpdate={setHistogram}
@@ -1583,7 +1826,11 @@ export function StudioEditor() {
             <Filmstrip
               photos={project.photos}
               activePhotoId={activePhoto?.id ?? null}
+              selectedPhotoIds={selectedPhotoIds}
               onSelectPhoto={handleSelectPhoto}
+              onToggleBatchPhoto={handleToggleBatchPhoto}
+              onClearBatchSelection={() => setSelectedPhotoIds([])}
+              onSyncSelected={() => setSyncOpen(true)}
               onRemovePhoto={handleRemovePhoto}
               onImportClick={() => photoInputRef.current?.click()}
             />
@@ -1597,7 +1844,11 @@ export function StudioEditor() {
               variant="grid"
               photos={project.photos}
               activePhotoId={activePhoto?.id ?? null}
+              selectedPhotoIds={selectedPhotoIds}
               onSelectPhoto={handleSelectPhoto}
+              onToggleBatchPhoto={handleToggleBatchPhoto}
+              onClearBatchSelection={() => setSelectedPhotoIds([])}
+              onSyncSelected={() => setSyncOpen(true)}
               onRemovePhoto={handleRemovePhoto}
               onImportClick={() => photoInputRef.current?.click()}
             />
@@ -1629,9 +1880,15 @@ export function StudioEditor() {
             providerId={activeProviderId}
             aiMode={aiMode}
             onToggleAiMode={handleToggleAiMode}
+            showShadowClipping={showShadowClipping}
+            showHighlightClipping={showHighlightClipping}
+            onToggleShadowClipping={() => setShowShadowClipping((s) => !s)}
+            onToggleHighlightClipping={() => setShowHighlightClipping((h) => !h)}
             presets={allPresets}
             activePresetId={activePresetId}
+            onHoverPreset={setPreviewPreset}
             onApplyPreset={(preset) => {
+              setPreviewPreset(null);
               pushModeSnapshot(selectedLayer, "develop", true);
               pushModeSnapshot(selectedLayer, "color", true);
               pushModeSnapshot(selectedLayer, "detail", true);
@@ -1738,10 +1995,44 @@ export function StudioEditor() {
       <SyncModal
         open={syncOpen}
         sourceName={activePhoto?.name ?? ""}
-        targetCount={Math.max(0, project.photos.length - 1)}
+        selectedSubsetCount={
+          selectedPhotoIds.filter((id) => id !== activePhoto?.id).length
+        }
+        targetCount={
+          selectedPhotoIds.length > 0
+            ? selectedPhotoIds.filter((id) => id !== activePhoto?.id).length
+            : Math.max(0, project.photos.length - 1)
+        }
         syncing={syncing}
         onClose={() => setSyncOpen(false)}
         onConfirm={handleConfirmSync}
+      />
+
+      <PasteAdjustmentsModal
+        open={pasteModal.open}
+        mode={pasteModal.mode}
+        sourceName={
+          pasteModal.mode === "copy"
+            ? activePhoto?.name ?? ""
+            : clipboardAdj?.sourceName ?? ""
+        }
+        targetLabel={
+          selectedPhotoIds.length > 0
+            ? `${selectedPhotoIds.length} ${
+                selectedPhotoIds.length === 1 ? "foto seleccionada" : "fotos seleccionadas"
+              }`
+            : activePhoto?.name ?? ""
+        }
+        initialBlocks={{
+          develop: true,
+          curves: true,
+          colorWheels: true,
+          colorEditor: true,
+          detailEffects: true,
+          zones: false,
+        }}
+        onClose={() => setPasteModal((s) => ({ ...s, open: false }))}
+        onConfirm={handleConfirmCopyPaste}
       />
 
       <ToastStack toasts={toasts} />

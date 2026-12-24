@@ -1,14 +1,18 @@
 "use client";
 
 import React from "react";
-import { ImagePlus, Trash2 } from "lucide-react";
+import { Check, ImagePlus, RefreshCw, Trash2, X } from "lucide-react";
 import { PhotoAsset } from "@/types/editor";
 import { isLayerEdited } from "@/engine/defaults";
 
 interface FilmstripProps {
   photos: PhotoAsset[];
   activePhotoId: string | null;
-  onSelectPhoto: (photoId: string) => void;
+  selectedPhotoIds?: string[];
+  onSelectPhoto: (photoId: string, multiToggle?: boolean) => void;
+  onToggleBatchPhoto?: (photoId: string) => void;
+  onClearBatchSelection?: () => void;
+  onSyncSelected?: () => void;
   onRemovePhoto: (photoId: string) => void;
   onImportClick: () => void;
   variant?: "strip" | "grid";
@@ -17,43 +21,76 @@ interface FilmstripProps {
 export function Filmstrip({
   photos,
   activePhotoId,
+  selectedPhotoIds = [],
   onSelectPhoto,
+  onToggleBatchPhoto,
+  onClearBatchSelection,
+  onSyncSelected,
   onRemovePhoto,
   onImportClick,
   variant = "strip",
 }: FilmstripProps) {
+  const batchCount = selectedPhotoIds.length;
+
   if (variant === "grid") {
     return (
       <div className="w-full overflow-x-hidden bg-[#111113] p-3 select-none">
-        <div className="mb-2.5 flex items-center justify-between">
-          <span className="text-[11.5px] font-medium tracking-[0.01em] text-[#f4f4f5]">
-            Sesiones
-          </span>
-          <span className="font-mono text-[11px] font-normal tracking-[-0.006em] tabular-nums text-[#71717a]">
-            {photos.length}
-          </span>
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="text-[11.5px] font-medium tracking-[0.01em] text-[#f4f4f5]">
+              Sesiones
+            </span>
+            <span className="font-mono text-[11px] font-normal tracking-[-0.006em] tabular-nums text-[#71717a]">
+              {photos.length}
+            </span>
+          </div>
+          {batchCount > 0 && onSyncSelected && (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={onSyncSelected}
+                className="flex h-6 items-center gap-1 rounded-full bg-[#fc5f2b] px-2.5 text-[10.5px] font-medium text-white hover:bg-[#ff7142]"
+              >
+                <RefreshCw className="h-2.5 w-2.5" />
+                <span>Sync ({batchCount})</span>
+              </button>
+              {onClearBatchSelection && (
+                <button
+                  type="button"
+                  onClick={onClearBatchSelection}
+                  aria-label="Limpiar selección"
+                  className="flex h-6 w-6 items-center justify-center rounded-full border border-white/[0.08] text-[#a1a1aa]"
+                >
+                  <X className="h-2.5 w-2.5" />
+                </button>
+              )}
+            </div>
+          )}
         </div>
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           {photos.map((photo, idx) => {
             const isActive = photo.id === activePhotoId;
+            const isBatchSelected = selectedPhotoIds.includes(photo.id);
             const editedCount = photo.layers.filter(isLayerEdited).length;
 
             return (
               <div
                 key={photo.id}
-                onClick={() => onSelectPhoto(photo.id)}
+                onClick={(e) => onSelectPhoto(photo.id, e.metaKey || e.ctrlKey)}
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
-                    onSelectPhoto(photo.id);
+                    onSelectPhoto(photo.id, e.metaKey || e.ctrlKey);
                   }
                 }}
                 className={`group relative flex aspect-[4/3] w-full cursor-pointer flex-col overflow-hidden rounded-[7.5px] border transition-colors ${
                   isActive
                     ? "border-[#fc5f2b] bg-[#18181b]"
-                    : "border-white/[0.08] bg-[#18181b] hover:border-white/[0.2]"
+                    : isBatchSelected
+                      ? "border-[#fc5f2b]/65 bg-[#18181b]"
+                      : "border-white/[0.08] bg-[#18181b] hover:border-white/[0.2]"
                 }`}
               >
                 <div className="relative flex-1 overflow-hidden bg-[#0b0b0d]">
@@ -69,12 +106,30 @@ export function Filmstrip({
                     {String(idx + 1).padStart(2, "0")}
                   </span>
 
-                  {editedCount > 0 && (
+                  {onToggleBatchPhoto && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleBatchPhoto(photo.id);
+                      }}
+                      aria-label={isBatchSelected ? "Quitar de selección por lote" : "Seleccionar para lote"}
+                      className={`absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-[5px] border transition-colors ${
+                        isBatchSelected
+                          ? "border-[#fc5f2b] bg-[#fc5f2b] text-white"
+                          : "border-white/[0.25] bg-black/50 text-transparent"
+                      }`}
+                    >
+                      <Check className="h-3 w-3" />
+                    </button>
+                  )}
+
+                  {editedCount > 0 && !isBatchSelected && (
                     <span
                       title={`${editedCount} ${editedCount === 1 ? "capa activa" : "capas activas"}${
                         photo.syncedFrom ? ` · Sincronizada desde ${photo.syncedFrom}` : ""
                       }`}
-                      className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#fc5f2b]"
+                      className="absolute bottom-1.5 left-2 h-1.5 w-1.5 rounded-full bg-[#fc5f2b]"
                     />
                   )}
 
@@ -115,28 +170,60 @@ export function Filmstrip({
   }
 
   return (
-    <div className="flex h-[90px] shrink-0 items-center border-t border-white/[0.08] bg-[#111113] px-3 select-none">
+    <div className="relative flex h-[90px] shrink-0 items-center border-t border-white/[0.08] bg-[#111113] px-3 select-none">
+      {/* Compact batch sync action chip when multiple thumbnails are selected */}
+      {batchCount > 0 && onSyncSelected && (
+        <div className="absolute -top-8 left-3 z-20 flex items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#18181b]/95 px-2.5 py-1 shadow-[0_4px_12px_rgba(0,0,0,0.45)] backdrop-blur-md">
+          <span className="font-mono text-[10.5px] tabular-nums text-[#f4f4f5]">
+            {batchCount} {batchCount === 1 ? "seleccionada" : "seleccionadas"}
+          </span>
+          <button
+            type="button"
+            id="btn-filmstrip-sync-selected"
+            onClick={onSyncSelected}
+            className="flex items-center gap-1 rounded-full bg-[#fc5f2b] px-2.5 py-0.5 text-[10.5px] font-medium text-white hover:bg-[#ff7142]"
+          >
+            <RefreshCw className="h-2.5 w-2.5" />
+            <span>Sincronizar</span>
+          </button>
+          {onClearBatchSelection && (
+            <button
+              type="button"
+              onClick={onClearBatchSelection}
+              aria-label="Limpiar selección de lote"
+              className="flex h-4 w-4 items-center justify-center rounded-full text-[#71717a] hover:bg-white/[0.08] hover:text-[#f4f4f5]"
+            >
+              <X className="h-2.5 w-2.5" />
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="c1-scroll flex h-full flex-1 items-center gap-2 overflow-x-auto py-2">
         {photos.map((photo, idx) => {
           const isActive = photo.id === activePhotoId;
+          const isBatchSelected = selectedPhotoIds.includes(photo.id);
           const editedCount = photo.layers.filter(isLayerEdited).length;
 
           return (
             <div
               key={photo.id}
-              onClick={() => onSelectPhoto(photo.id)}
+              onClick={(e) => onSelectPhoto(photo.id, e.metaKey || e.ctrlKey)}
               role="button"
               tabIndex={0}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
-                  onSelectPhoto(photo.id);
+                  onSelectPhoto(photo.id, e.metaKey || e.ctrlKey);
                 }
               }}
+              title="Clic para abrir · Ctrl/Cmd+clic o casilla para selección múltiple"
               className={`group relative flex h-[72px] w-[116px] shrink-0 cursor-pointer flex-col overflow-hidden rounded-[5px] border transition-colors ${
                 isActive
                   ? "border-[#fc5f2b] bg-[#18181b]"
-                  : "border-white/[0.08] bg-[#18181b] hover:border-white/[0.2]"
+                  : isBatchSelected
+                    ? "border-[#fc5f2b]/70 bg-[#18181b] ring-1 ring-inset ring-[#fc5f2b]/45"
+                    : "border-white/[0.08] bg-[#18181b] hover:border-white/[0.2]"
               }`}
             >
               <div className="relative flex-1 overflow-hidden bg-[#0b0b0d]">
@@ -152,12 +239,31 @@ export function Filmstrip({
                   {String(idx + 1).padStart(2, "0")}
                 </span>
 
-                {editedCount > 0 && (
+                {onToggleBatchPhoto && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleBatchPhoto(photo.id);
+                    }}
+                    aria-label={isBatchSelected ? "Quitar de selección" : "Añadir a selección"}
+                    title="Seleccionar para sincronizar por lote"
+                    className={`absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-[4px] border transition-opacity ${
+                      isBatchSelected
+                        ? "border-[#fc5f2b] bg-[#fc5f2b] text-white opacity-100"
+                        : "border-white/[0.35] bg-black/55 text-transparent opacity-0 group-hover:opacity-100"
+                    }`}
+                  >
+                    <Check className="h-2.5 w-2.5" />
+                  </button>
+                )}
+
+                {editedCount > 0 && !isBatchSelected && (
                   <span
                     title={`${editedCount} ${editedCount === 1 ? "capa activa" : "capas activas"}${
                       photo.syncedFrom ? ` · Sincronizada desde ${photo.syncedFrom}` : ""
                     }`}
-                    className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[#fc5f2b]"
+                    className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[#fc5f2b] group-hover:opacity-0"
                   />
                 )}
 

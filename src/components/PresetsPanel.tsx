@@ -8,6 +8,7 @@ interface PresetsPanelProps {
   presets: StudioPreset[];
   activePresetId: string | null;
   onApplyPreset: (preset: StudioPreset) => void;
+  onHoverPreset?: (preset: StudioPreset | null) => void;
   onSavePreset: (name: string) => void;
   onDeletePreset: (presetId: string) => void;
 }
@@ -16,6 +17,7 @@ export function PresetsPanel({
   presets,
   activePresetId,
   onApplyPreset,
+  onHoverPreset,
   onSavePreset,
   onDeletePreset,
 }: PresetsPanelProps) {
@@ -32,12 +34,18 @@ export function PresetsPanel({
   };
 
   return (
-    <section className="border-b border-white/[0.08]">
+    <section
+      className="border-b border-white/[0.08]"
+      onMouseLeave={() => onHoverPreset?.(null)}
+    >
       <div className="flex h-8 items-center justify-between bg-[#18181b] px-2.5">
         <button
           type="button"
           id="toggle-section-presets"
-          onClick={() => setOpen((o) => !o)}
+          onClick={() => {
+            if (open) onHoverPreset?.(null);
+            setOpen((o) => !o);
+          }}
           className="flex flex-1 items-center gap-1.5 text-left"
         >
           {open ? (
@@ -96,12 +104,17 @@ export function PresetsPanel({
             </div>
           )}
 
-          <div className="divide-y divide-white/[0.06]">
+          <div
+            className="divide-y divide-white/[0.06]"
+            onMouseLeave={() => onHoverPreset?.(null)}
+          >
             {presets.map((preset) => {
               const active = activePresetId === preset.id;
               return (
                 <div
                   key={preset.id}
+                  onMouseEnter={() => onHoverPreset?.(preset)}
+                  onMouseLeave={() => onHoverPreset?.(null)}
                   className={`group flex items-center justify-between gap-2 px-1.5 py-1.5 transition-colors ${
                     active
                       ? "bg-[#18181b] text-[#f4f4f5]"
@@ -110,7 +123,12 @@ export function PresetsPanel({
                 >
                   <button
                     type="button"
-                    onClick={() => onApplyPreset(preset)}
+                    onFocus={() => onHoverPreset?.(preset)}
+                    onBlur={() => onHoverPreset?.(null)}
+                    onClick={() => {
+                      onHoverPreset?.(null);
+                      onApplyPreset(preset);
+                    }}
                     className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
                   >
                     <span className="flex min-w-0 items-center gap-1.5 truncate text-[11.5px] tracking-[-0.005em]">

@@ -271,10 +271,28 @@ export interface HistogramData {
   luma: number[];
 }
 
+export interface AdjustmentBlockSelection {
+  develop: boolean;
+  curves: boolean;
+  colorWheels: boolean;
+  colorEditor: boolean;
+  detailEffects: boolean;
+  zones: boolean;
+}
+
+export interface ClipboardAdjustments {
+  sourceName: string;
+  sourceLayer: EditorLayer;
+  sourceLayers: EditorLayer[];
+  copiedAt: string;
+}
+
 export interface SyncOptions {
   includeColor: boolean;
   includeZones: boolean;
   includeLayerStructure: boolean;
+  blocks?: AdjustmentBlockSelection;
+  targetPhotoIds?: string[];
 }
 
 export interface ToastItem {

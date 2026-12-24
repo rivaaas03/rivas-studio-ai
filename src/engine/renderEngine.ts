@@ -1493,11 +1493,12 @@ export function computeHistogram(canvas: HTMLCanvasElement, bins = 96): Histogra
 export async function exportRenderedPhoto(
   photo: PhotoAsset,
   format: "image/jpeg" | "image/png" | "image/webp",
-  quality: number
+  quality: number,
+  maxEdge = 0
 ): Promise<string> {
   const exportCanvas = document.createElement("canvas");
   await renderPhotoToCanvas(photo, exportCanvas, {
-    maxEdge: 0,
+    maxEdge,
     showMaskOverlays: false,
     bypassAllLayers: false,
   });

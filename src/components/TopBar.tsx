@@ -158,6 +158,7 @@ export function TopBar({
           )}
 
           <span
+            id="autosave-indicator"
             title={
               saveStatus === "saving"
                 ? "Guardando sesión en localStorage…"
@@ -165,14 +166,25 @@ export function TopBar({
                   ? "Espacio de almacenamiento limitado — usa Exportar JSON"
                   : "Sesión guardada localmente"
             }
-            className={`hidden h-1.5 w-1.5 shrink-0 rounded-full sm:inline-block ${
-              saveStatus === "saving"
-                ? "bg-[#fc5f2b]"
+            className="hidden shrink-0 items-center gap-1 font-mono text-[10px] font-normal tracking-[-0.006em] text-[#71717a] sm:inline-flex"
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                saveStatus === "saving"
+                  ? "animate-pulse bg-[#fc5f2b]"
+                  : saveStatus === "warning"
+                    ? "bg-[#ef4444]"
+                    : "bg-[#3fa174]/85"
+              }`}
+            />
+            <span>
+              {saveStatus === "saving"
+                ? "Guardando…"
                 : saveStatus === "warning"
-                  ? "bg-[#ef4444]"
-                  : "bg-[#3fa174]/85"
-            }`}
-          />
+                  ? "Límite local"
+                  : "Guardado"}
+            </span>
+          </span>
         </div>
       </div>
 

@@ -5,10 +5,25 @@ import { HistogramData } from "@/types/editor";
 
 interface HistogramProps {
   data: HistogramData | null;
+  showShadowClipping?: boolean;
+  showHighlightClipping?: boolean;
+  onToggleShadowClipping?: () => void;
+  onToggleHighlightClipping?: () => void;
 }
 
-export function Histogram({ data }: HistogramProps) {
+export function Histogram({
+  data,
+  showShadowClipping = false,
+  showHighlightClipping = false,
+  onToggleShadowClipping,
+  onToggleHighlightClipping,
+}: HistogramProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const hasShadowClip = Boolean(data && data.luma[0] > 0.18);
+  const hasHighlightClip = Boolean(
+    data && data.luma[data.luma.length - 1] > 0.18
+  );
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -75,13 +90,55 @@ export function Histogram({ data }: HistogramProps) {
 
   return (
     <div className="border-b border-white/[0.08] bg-[#111113] px-3 py-2">
-      <div className="mb-1 flex items-center justify-between">
+      <div className="mb-1 flex items-center justify-between gap-2">
         <span className="font-mono text-[11px] font-normal tracking-[-0.006em] text-[#71717a] uppercase">
           Histograma
         </span>
-        <span className="font-mono text-[11px] font-normal tracking-[-0.006em] tabular-nums text-[#a1a1aa]">
-          RGB · Luma
-        </span>
+        <div className="flex items-center gap-1.5">
+          {onToggleShadowClipping && (
+            <button
+              type="button"
+              id="btn-clip-shadows"
+              onClick={onToggleShadowClipping}
+              aria-pressed={showShadowClipping}
+              title="Mostrar/ocultar aviso de sombras empastadas (azul)"
+              className={`flex h-4 w-4 items-center justify-center rounded-[4px] border transition-colors ${
+                showShadowClipping
+                  ? "border-[#3b82f6]/75 bg-[#3b82f6]/20 text-[#60a5fa]"
+                  : hasShadowClip
+                    ? "border-white/[0.12] bg-[#18181b] text-[#60a5fa]/85 hover:border-[#3b82f6]/50"
+                    : "border-transparent text-[#52525b] hover:bg-white/[0.06] hover:text-[#a1a1aa]"
+              }`}
+            >
+              <svg viewBox="0 0 10 10" className="h-2.5 w-2.5 fill-current">
+                <polygon points="5,1.5 9,8.5 1,8.5" />
+              </svg>
+            </button>
+          )}
+          <span className="font-mono text-[10.5px] font-normal tracking-[-0.006em] tabular-nums text-[#71717a]">
+            RGB
+          </span>
+          {onToggleHighlightClipping && (
+            <button
+              type="button"
+              id="btn-clip-highlights"
+              onClick={onToggleHighlightClipping}
+              aria-pressed={showHighlightClipping}
+              title="Mostrar/ocultar aviso de altas luces quemadas (rojo)"
+              className={`flex h-4 w-4 items-center justify-center rounded-[4px] border transition-colors ${
+                showHighlightClipping
+                  ? "border-[#ef4444]/75 bg-[#ef4444]/20 text-[#f87171]"
+                  : hasHighlightClip
+                    ? "border-white/[0.12] bg-[#18181b] text-[#f87171]/85 hover:border-[#ef4444]/50"
+                    : "border-transparent text-[#52525b] hover:bg-white/[0.06] hover:text-[#a1a1aa]"
+              }`}
+            >
+              <svg viewBox="0 0 10 10" className="h-2.5 w-2.5 fill-current">
+                <polygon points="5,1.5 9,8.5 1,8.5" />
+              </svg>
+            </button>
+          )}
+        </div>
       </div>
       <canvas
         ref={canvasRef}

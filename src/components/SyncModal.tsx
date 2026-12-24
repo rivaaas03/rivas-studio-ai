@@ -2,12 +2,13 @@
 
 import React, { useState } from "react";
 import { RefreshCw, X } from "lucide-react";
-import { SyncOptions } from "@/types/editor";
+import { AdjustmentBlockSelection, SyncOptions } from "@/types/editor";
 
 interface SyncModalProps {
   open: boolean;
   sourceName: string;
   targetCount: number;
+  selectedSubsetCount?: number;
   syncing: boolean;
   onClose: () => void;
   onConfirm: (options: SyncOptions) => void;
@@ -17,21 +18,25 @@ export function SyncModal({
   open,
   sourceName,
   targetCount,
+  selectedSubsetCount = 0,
   syncing,
   onClose,
   onConfirm,
 }: SyncModalProps) {
-  const [options, setOptions] = useState<SyncOptions>({
-    includeColor: true,
-    includeZones: true,
-    includeLayerStructure: true,
+  const [blocks, setBlocks] = useState<AdjustmentBlockSelection>({
+    develop: true,
+    curves: true,
+    colorWheels: true,
+    colorEditor: true,
+    detailEffects: true,
+    zones: false,
   });
+  const [includeLayerStructure, setIncludeLayerStructure] = useState(false);
 
   if (!open) return null;
 
-  const canSync =
-    targetCount > 0 &&
-    (options.includeColor || options.includeZones || options.includeLayerStructure);
+  const anyBlock = Object.values(blocks).some(Boolean) || includeLayerStructure;
+  const canSync = targetCount > 0 && anyBlock;
 
   return (
     <div
@@ -42,16 +47,19 @@ export function SyncModal({
         role="dialog"
         aria-modal="true"
         aria-label="Sincronizar sesión"
-        className="w-full max-w-sm rounded-[15px] border border-white/[0.08] bg-[#18181b] shadow-[0_2px_2px_rgba(0,0,0,0.05)]"
+        className="w-full max-w-sm rounded-[15px] border border-white/[0.08] bg-[#18181b] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
           <div>
             <h2 className="text-[14px] font-medium tracking-[-0.015em] text-[#f4f4f5]">
-              Sincronizar sesión
+              {selectedSubsetCount > 0
+                ? "Sincronizar seleccionadas"
+                : "Sincronizar sesión"}
             </h2>
             <p className="font-mono text-[11px] font-normal tracking-[-0.006em] text-[#71717a]">
-              {sourceName} → <span className="tabular-nums text-[#fc5f2b]">{targetCount}</span>{" "}
+              {sourceName} →{" "}
+              <span className="tabular-nums text-[#fc5f2b]">{targetCount}</span>{" "}
               {targetCount === 1 ? "foto" : "fotos"}
             </p>
           </div>
@@ -66,62 +74,55 @@ export function SyncModal({
         </div>
 
         <div className="divide-y divide-white/[0.06]">
-          <label className="flex cursor-pointer items-start gap-2.5 px-4 py-3 hover:bg-white/[0.03]">
+          <label className="flex cursor-pointer items-start gap-2.5 px-4 py-2.5 hover:bg-white/[0.03]">
             <input
               type="checkbox"
-              checked={options.includeLayerStructure}
-              onChange={(e) =>
-                setOptions((o) => ({ ...o, includeLayerStructure: e.target.checked }))
-              }
+              checked={includeLayerStructure}
+              onChange={(e) => setIncludeLayerStructure(e.target.checked)}
               className="mt-0.5 accent-[#fc5f2b]"
             />
             <div>
-              <span className="block text-[12.5px] font-medium tracking-[-0.005em] text-[#f4f4f5]">
+              <span className="block text-[12px] font-medium tracking-[-0.005em] text-[#f4f4f5]">
                 Stack de capas completo
               </span>
-              <span className="block text-[11.5px] tracking-[-0.005em] text-[#71717a]">
-                Orden z-order, opacidad y modos de fusión.
+              <span className="block text-[11px] tracking-[-0.005em] text-[#71717a]">
+                Reemplaza z-order, opacidad y modos de fusión.
               </span>
             </div>
           </label>
 
-          <label className="flex cursor-pointer items-start gap-2.5 px-4 py-3 hover:bg-white/[0.03]">
-            <input
-              type="checkbox"
-              checked={options.includeColor}
-              onChange={(e) =>
-                setOptions((o) => ({ ...o, includeColor: e.target.checked }))
-              }
-              className="mt-0.5 accent-[#fc5f2b]"
-            />
-            <div>
-              <span className="block text-[12.5px] font-medium tracking-[-0.005em] text-[#f4f4f5]">
-                Revelado y Color
-              </span>
-              <span className="block text-[11.5px] tracking-[-0.005em] text-[#71717a]">
-                Exposición, curvas, ruedas cromáticas, HSL, detalle y grano.
-              </span>
-            </div>
-          </label>
-
-          <label className="flex cursor-pointer items-start gap-2.5 px-4 py-3 hover:bg-white/[0.03]">
-            <input
-              type="checkbox"
-              checked={options.includeZones}
-              onChange={(e) =>
-                setOptions((o) => ({ ...o, includeZones: e.target.checked }))
-              }
-              className="mt-0.5 accent-[#fc5f2b]"
-            />
-            <div>
-              <span className="block text-[12.5px] font-medium tracking-[-0.005em] text-[#f4f4f5]">
-                IA por Zonas
-              </span>
-              <span className="block text-[11.5px] tracking-[-0.005em] text-[#71717a]">
-                Piel, ojos, ropa y fondo con re-segmentación automática.
-              </span>
-            </div>
-          </label>
+          {(
+            [
+              { key: "develop", label: "Revelado", detail: "Balance, Tono, Blancos/Negros e Intensidad." },
+              { key: "curves", label: "Curvas", detail: "Luma, RGB y canales R, G, B." },
+              { key: "colorWheels", label: "Ruedas de Color", detail: "Sombras, Medios y Altas luces." },
+              { key: "colorEditor", label: "Color Editor (HSL)", detail: "Rangos cromáticos y Tono de piel." },
+              { key: "detailEffects", label: "Detalle y Grano", detail: "Textura, Claridad, Viñeta y Grano." },
+              { key: "zones", label: "Máscaras e IA por zonas", detail: "Re-segmentación automática de piel/ojos/fondo." },
+            ] as const
+          ).map((item) => (
+            <label
+              key={item.key}
+              className="flex cursor-pointer items-start gap-2.5 px-4 py-2 hover:bg-white/[0.03]"
+            >
+              <input
+                type="checkbox"
+                checked={blocks[item.key]}
+                onChange={(e) =>
+                  setBlocks((prev) => ({ ...prev, [item.key]: e.target.checked }))
+                }
+                className="mt-0.5 accent-[#fc5f2b]"
+              />
+              <div>
+                <span className="block text-[12px] font-medium tracking-[-0.005em] text-[#f4f4f5]">
+                  {item.label}
+                </span>
+                <span className="block text-[11px] tracking-[-0.005em] text-[#71717a]">
+                  {item.detail}
+                </span>
+              </div>
+            </label>
+          ))}
         </div>
 
         <div className="flex items-center justify-end gap-2 border-t border-white/[0.08] px-4 py-3">
@@ -135,7 +136,19 @@ export function SyncModal({
           <button
             type="button"
             disabled={!canSync || syncing}
-            onClick={() => onConfirm(options)}
+            onClick={() =>
+              onConfirm({
+                includeColor:
+                  blocks.develop ||
+                  blocks.curves ||
+                  blocks.colorWheels ||
+                  blocks.colorEditor ||
+                  blocks.detailEffects,
+                includeZones: blocks.zones,
+                includeLayerStructure,
+                blocks,
+              })
+            }
             className="flex items-center gap-1.5 rounded-full bg-[#fc5f2b] px-4 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#ff7142] disabled:opacity-50"
           >
             <RefreshCw className={`h-3 w-3 ${syncing ? "animate-spin" : ""}`} />
