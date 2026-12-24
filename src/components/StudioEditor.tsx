@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Images, Layers, Loader2, SlidersHorizontal } from "lucide-react";
 import {
   BrushToolState,
   ColorEditorParams,
@@ -103,6 +103,7 @@ export function StudioEditor() {
   const [viewMode, setViewMode] = useState<ViewMode>("split");
   const [splitPosition, setSplitPosition] = useState(50);
   const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
+  const [mobileTab, setMobileTab] = useState<"adjust" | "layers" | "sessions">("adjust");
   const [histogram, setHistogram] = useState<HistogramData | null>(null);
   const [brush, setBrush] = useState<BrushToolState>(DEFAULT_BRUSH);
   const [segmentingZone, setSegmentingZone] = useState<ZoneId | null>(null);
@@ -1369,7 +1370,7 @@ export function StudioEditor() {
 
   if (booting || !project) {
     return (
-      <div className="flex h-screen w-screen flex-col items-center justify-center gap-3 bg-[#111113] text-[#a1a1aa]">
+      <div className="flex h-[100dvh] w-full flex-col items-center justify-center gap-3 bg-[#111113] text-[#a1a1aa]">
         <Loader2 className="h-5 w-5 animate-spin text-[#fc5f2b]" />
         <p className="font-mono text-[11px] font-normal tracking-[-0.006em] uppercase">
           Inicializando motor Rivas Studio AI…
@@ -1379,7 +1380,7 @@ export function StudioEditor() {
   }
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#111113] text-[#f4f4f5]">
+    <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-[#111113] text-[#f4f4f5]">
       {/* Hidden shared import input for Filmstrip / Empty State */}
       <input
         ref={photoInputRef}
@@ -1411,31 +1412,41 @@ export function StudioEditor() {
         onResetSamples={handleResetSamples}
       />
 
-      {/* Main 3-column Studio Workspace */}
+      {/* Responsive Workspace: 3-column desktop (lg:) / Top Canvas + Bottom Sheet mobile (< lg) */}
       <StudioInteractionContext.Provider value={setIsInteracting}>
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <LayerStackPanel
-          layers={activePhoto?.layers ?? []}
-          selectedLayerId={selectedLayer?.id ?? null}
-          brush={brush}
-          hasActivePhoto={Boolean(activePhoto)}
-          canUndoMask={activeMaskHistory.canUndo}
-          canRedoMask={activeMaskHistory.canRedo}
-          onSelectLayer={handleSelectLayer}
-          onAddLayer={handleAddLayer}
-          onUpdateLayer={handleUpdateLayer}
-          onMoveLayer={handleMoveLayer}
-          onReorderLayers={handleReorderLayers}
-          onDuplicateLayer={handleDuplicateLayer}
-          onDeleteLayer={handleDeleteLayer}
-          onToggleMaskOverlay={handleToggleMaskOverlay}
-          onBrushChange={setBrush}
-          onMaskAction={handleMaskAction}
-          onUndoMask={handleUndoMask}
-          onRedoMask={handleRedoMask}
-        />
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+        {/* Layer Stack: left sidebar on lg:, bottom drawer on < lg when tab === "layers" */}
+        <div
+          className={`${
+            mobileTab === "layers"
+              ? "order-2 flex min-h-0 w-full flex-1 overflow-hidden"
+              : "hidden"
+          } lg:order-1 lg:flex lg:h-full lg:w-auto lg:flex-none lg:shrink-0`}
+        >
+          <LayerStackPanel
+            layers={activePhoto?.layers ?? []}
+            selectedLayerId={selectedLayer?.id ?? null}
+            brush={brush}
+            hasActivePhoto={Boolean(activePhoto)}
+            canUndoMask={activeMaskHistory.canUndo}
+            canRedoMask={activeMaskHistory.canRedo}
+            onSelectLayer={handleSelectLayer}
+            onAddLayer={handleAddLayer}
+            onUpdateLayer={handleUpdateLayer}
+            onMoveLayer={handleMoveLayer}
+            onReorderLayers={handleReorderLayers}
+            onDuplicateLayer={handleDuplicateLayer}
+            onDeleteLayer={handleDeleteLayer}
+            onToggleMaskOverlay={handleToggleMaskOverlay}
+            onBrushChange={setBrush}
+            onMaskAction={handleMaskAction}
+            onUndoMask={handleUndoMask}
+            onRedoMask={handleRedoMask}
+          />
+        </div>
 
-        <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        {/* Main Canvas (+ horizontal Filmstrip on desktop lg:) */}
+        <main className="order-1 flex h-[52dvh] min-h-[50dvh] w-full shrink-0 flex-col overflow-hidden lg:order-2 lg:h-auto lg:min-h-0 lg:flex-1 lg:shrink">
           <CanvasViewport
             photo={activePhoto}
             viewMode={viewMode}
@@ -1452,50 +1463,109 @@ export function StudioEditor() {
             onImportClick={() => photoInputRef.current?.click()}
             providerLabel={activeProviderId}
           />
-          <Filmstrip
-            photos={project.photos}
-            activePhotoId={activePhoto?.id ?? null}
-            onSelectPhoto={handleSelectPhoto}
-            onRemovePhoto={handleRemovePhoto}
-            onImportClick={() => photoInputRef.current?.click()}
-          />
+          <div className="hidden lg:block">
+            <Filmstrip
+              photos={project.photos}
+              activePhotoId={activePhoto?.id ?? null}
+              onSelectPhoto={handleSelectPhoto}
+              onRemovePhoto={handleRemovePhoto}
+              onImportClick={() => photoInputRef.current?.click()}
+            />
+          </div>
         </main>
 
-        <InspectorPanel
-          collapsed={inspectorCollapsed}
-          onToggleCollapse={() => setInspectorCollapsed((c) => !c)}
-          histogram={histogram}
-          layers={activePhoto?.layers ?? []}
-          selectedLayer={selectedLayer}
-          segmentingZone={segmentingZone}
-          providerId={activeProviderId}
-          aiMode={aiMode}
-          onToggleAiMode={handleToggleAiMode}
-          presets={allPresets}
-          activePresetId={activePresetId}
-          onApplyPreset={handleApplyPreset}
-          onSavePreset={handleSavePreset}
-          onDeletePreset={handleDeletePreset}
-          onUpdateDevelop={handleUpdateDevelop}
-          onResetDevelop={handleResetDevelop}
-          onUpdateCurveChannel={handleUpdateCurveChannel}
-          onResetAllCurves={handleResetAllCurves}
-          onUpdateColorWheel={handleUpdateColorWheel}
-          onResetColorWheels={handleResetColorWheels}
-          onUpdateColorEditor={handleUpdateColorEditor}
-          onResetColorEditor={handleResetColorEditor}
-          onUpdateDetail={handleUpdateDetail}
-          onResetDetail={handleResetDetail}
-          onUpdateEffects={handleUpdateEffects}
-          onResetEffects={handleResetEffects}
-          onUpdateZoneParams={handleUpdateZoneParams}
-          onResetZone={handleResetZone}
-          onToggleZoneMaskOverlay={handleToggleZoneMaskOverlay}
-          onRunAutoSegment={handleRunAutoSegment}
-          onLinkOrCreateZoneLayer={handleLinkOrCreateZoneLayer}
-          onSplitSkinLayers={handleSplitSkinLayers}
-        />
+        {/* Mobile Sessions (Filmstrip Grid) drawer (< lg when tab === "sessions") */}
+        {mobileTab === "sessions" && (
+          <div className="c1-scroll order-2 flex min-h-0 w-full flex-1 flex-col overflow-y-auto overflow-x-hidden border-t border-white/[0.08] bg-[#111113] lg:hidden">
+            <Filmstrip
+              variant="grid"
+              photos={project.photos}
+              activePhotoId={activePhoto?.id ?? null}
+              onSelectPhoto={handleSelectPhoto}
+              onRemovePhoto={handleRemovePhoto}
+              onImportClick={() => photoInputRef.current?.click()}
+            />
+          </div>
+        )}
+
+        {/* Inspector: right sidebar on lg:, bottom drawer on < lg when tab === "adjust" */}
+        <div
+          className={`${
+            mobileTab === "adjust"
+              ? "order-2 flex min-h-0 w-full flex-1 overflow-hidden"
+              : "hidden"
+          } lg:order-3 lg:flex lg:h-full lg:w-auto lg:flex-none lg:shrink-0`}
+        >
+          <InspectorPanel
+            collapsed={inspectorCollapsed}
+            onToggleCollapse={() => setInspectorCollapsed((c) => !c)}
+            histogram={histogram}
+            layers={activePhoto?.layers ?? []}
+            selectedLayer={selectedLayer}
+            segmentingZone={segmentingZone}
+            providerId={activeProviderId}
+            aiMode={aiMode}
+            onToggleAiMode={handleToggleAiMode}
+            presets={allPresets}
+            activePresetId={activePresetId}
+            onApplyPreset={handleApplyPreset}
+            onSavePreset={handleSavePreset}
+            onDeletePreset={handleDeletePreset}
+            onUpdateDevelop={handleUpdateDevelop}
+            onResetDevelop={handleResetDevelop}
+            onUpdateCurveChannel={handleUpdateCurveChannel}
+            onResetAllCurves={handleResetAllCurves}
+            onUpdateColorWheel={handleUpdateColorWheel}
+            onResetColorWheels={handleResetColorWheels}
+            onUpdateColorEditor={handleUpdateColorEditor}
+            onResetColorEditor={handleResetColorEditor}
+            onUpdateDetail={handleUpdateDetail}
+            onResetDetail={handleResetDetail}
+            onUpdateEffects={handleUpdateEffects}
+            onResetEffects={handleResetEffects}
+            onUpdateZoneParams={handleUpdateZoneParams}
+            onResetZone={handleResetZone}
+            onToggleZoneMaskOverlay={handleToggleZoneMaskOverlay}
+            onRunAutoSegment={handleRunAutoSegment}
+            onLinkOrCreateZoneLayer={handleLinkOrCreateZoneLayer}
+            onSplitSkinLayers={handleSplitSkinLayers}
+          />
+        </div>
       </div>
+
+      {/* Fixed Mobile Bottom Navigation Bar (< lg) */}
+      <nav
+        aria-label="Paneles de edición"
+        className="flex shrink-0 items-center justify-around border-t border-white/[0.08] bg-[#18181b] px-2 pb-[env(safe-area-inset-bottom)] select-none lg:hidden"
+      >
+        {(
+          [
+            { id: "adjust", label: "Ajustes", icon: SlidersHorizontal },
+            { id: "layers", label: "Capas", icon: Layers },
+            { id: "sessions", label: "Sesiones", icon: Images },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = mobileTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              id={`mobile-tab-${tab.id}`}
+              onClick={() => setMobileTab(tab.id)}
+              className={`relative flex h-12 flex-1 flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium tracking-[0.01em] transition-colors ${
+                active ? "text-[#fc5f2b]" : "text-[#a1a1aa]"
+              }`}
+            >
+              {active && (
+                <span className="absolute inset-x-6 top-0 h-[2px] rounded-full bg-[#fc5f2b]" />
+              )}
+              <Icon className="h-4 w-4" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </nav>
       </StudioInteractionContext.Provider>
 
       <ExportModal

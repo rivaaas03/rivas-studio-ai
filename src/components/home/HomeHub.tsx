@@ -71,14 +71,14 @@ export function HomeHub() {
           </div>
 
           {/* Contained Floating Pill Navigation (#18181b, rounded-[15px]) */}
-          <div className="relative z-20 flex justify-center px-4 pt-5 md:pt-6">
+          <div className="relative z-20 flex justify-center px-2.5 pt-4 sm:px-4 md:pt-6">
             <nav
               aria-label="Navegación principal"
-              className="flex items-center gap-1 rounded-[15px] border border-white/[0.08] bg-[#18181b]/92 px-2 py-1.5 shadow-[0_2px_2px_rgba(0,0,0,0.05)] backdrop-blur-md sm:gap-2 sm:px-2.5"
+              className="flex max-w-full items-center gap-0.5 overflow-x-auto rounded-[15px] border border-white/[0.08] bg-[#18181b]/92 px-1.5 py-1 shadow-[0_2px_2px_rgba(0,0,0,0.05)] backdrop-blur-md [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:gap-2 sm:px-2.5 sm:py-1.5"
             >
               {NAV_ITEMS.map((item) => {
                 const cls =
-                  "studio-press whitespace-nowrap rounded-[7.5px] px-3 py-1.5 text-[12px] font-normal tracking-[-0.005em] text-[#a1a1aa] transition-colors hover:bg-white/[0.06] hover:text-[#f4f4f5] sm:text-[13px]";
+                  "studio-press shrink-0 whitespace-nowrap rounded-[7.5px] px-2 py-1.5 text-[11.5px] font-normal tracking-[-0.005em] text-[#a1a1aa] transition-colors hover:bg-white/[0.06] hover:text-[#f4f4f5] sm:px-3 sm:text-[13px]";
                 return item.href.startsWith("/") ? (
                   <Link key={item.label} href={item.href} className={cls}>
                     {item.label}

@@ -158,7 +158,7 @@ export function InspectorPanel({
 
   if (collapsed) {
     return (
-      <div className="flex h-full w-9 shrink-0 flex-col items-center border-l border-white/[0.08] bg-[#111113] py-2 select-none">
+      <div className="hidden h-full w-9 shrink-0 flex-col items-center border-l border-white/[0.08] bg-[#111113] py-2 select-none lg:flex">
         <button
           type="button"
           onClick={onToggleCollapse}
@@ -224,7 +224,7 @@ export function InspectorPanel({
   const detailDirty = hasDetailAdjustments(detail) || hasEffectsAdjustments(effects);
 
   return (
-    <aside className="flex h-full w-[298px] shrink-0 flex-col border-l border-white/[0.08] bg-[#111113] select-none lg:w-[312px]">
+    <aside className="flex h-full w-full shrink-0 flex-col overflow-x-hidden border-t border-white/[0.08] bg-[#111113] select-none lg:w-[312px] lg:border-l lg:border-t-0">
       {/* Header */}
       <div className="flex h-9 items-center justify-between border-b border-white/[0.08] bg-[#18181b] px-3">
         <div className="flex items-center gap-1.5">
@@ -264,7 +264,7 @@ export function InspectorPanel({
             onClick={onToggleCollapse}
             aria-label="Colapsar inspector"
             title="Colapsar inspector"
-            className="flex h-6 w-6 items-center justify-center rounded-[7.5px] text-[#71717a] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
+            className="hidden h-6 w-6 items-center justify-center rounded-[7.5px] text-[#71717a] hover:bg-white/[0.06] hover:text-[#f4f4f5] lg:flex"
           >
             <PanelRightClose className="h-3 w-3" />
           </button>
@@ -272,7 +272,7 @@ export function InspectorPanel({
       </div>
 
       {/* Scrollable flat hairline inspector stack */}
-      <div className="c1-scroll flex-1 overflow-y-auto">
+      <div className="c1-scroll flex-1 overflow-y-auto overflow-x-hidden pb-3 lg:pb-0">
         <Histogram data={histogram} />
 
         <PresetsPanel

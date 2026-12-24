@@ -91,7 +91,7 @@ export function LayerStackPanel({
   const selectedLayer = layers.find((l) => l.id === selectedLayerId) ?? null;
 
   return (
-    <aside className="flex h-full w-[258px] shrink-0 flex-col border-r border-white/[0.08] bg-[#111113] select-none lg:w-[270px]">
+    <aside className="c1-scroll flex h-full w-full shrink-0 flex-col overflow-y-auto overflow-x-hidden border-t border-white/[0.08] bg-[#111113] select-none lg:w-[270px] lg:overflow-hidden lg:border-r lg:border-t-0">
       {/* Header */}
       <div className="flex h-9 items-center justify-between border-b border-white/[0.08] bg-[#18181b] px-3">
         <div className="flex items-center gap-1.5">
@@ -174,7 +174,7 @@ export function LayerStackPanel({
       </div>
 
       {/* Reorderable hairline layer rows */}
-      <div className="c1-scroll flex-1 overflow-y-auto">
+      <div className="c1-scroll lg:flex-1 lg:overflow-y-auto">
         {!hasActivePhoto ? (
           <div className="px-3 py-8 text-center text-[12px] text-[#71717a]">
             Sin fotografía activa.

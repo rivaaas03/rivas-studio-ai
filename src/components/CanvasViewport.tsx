@@ -339,6 +339,20 @@ export function CanvasViewport({
       }
     };
 
+    const handleTouchMove = (e: TouchEvent) => {
+      const touch = e.touches[0];
+      if (!touch) return;
+      if (isDraggingSplit && imageFrameRef.current) {
+        e.preventDefault();
+        const rect = imageFrameRef.current.getBoundingClientRect();
+        const next = clamp(((touch.clientX - rect.left) / rect.width) * 100, 0, 100);
+        onSplitChange(next);
+      } else if (isPainting) {
+        e.preventDefault();
+        maybeEmitBrushStroke(touch.clientX, touch.clientY);
+      }
+    };
+
     const handleUp = () => {
       setIsDraggingSplit(false);
       setIsPanning(false);
@@ -347,9 +361,15 @@ export function CanvasViewport({
 
     window.addEventListener("mousemove", handleMove);
     window.addEventListener("mouseup", handleUp);
+    window.addEventListener("touchmove", handleTouchMove, { passive: false });
+    window.addEventListener("touchend", handleUp);
+    window.addEventListener("touchcancel", handleUp);
     return () => {
       window.removeEventListener("mousemove", handleMove);
       window.removeEventListener("mouseup", handleUp);
+      window.removeEventListener("touchmove", handleTouchMove);
+      window.removeEventListener("touchend", handleUp);
+      window.removeEventListener("touchcancel", handleUp);
     };
   }, [isDraggingSplit, isPanning, isPainting, maybeEmitBrushStroke, onSplitChange, setPan]);
 
@@ -454,7 +474,7 @@ export function CanvasViewport({
             };
           }
         }}
-        className={`c1-backdrop-grid relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-5 pb-14 pt-4 ${
+        className={`c1-backdrop-grid relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-2 pb-12 pt-2 lg:px-5 lg:pb-14 lg:pt-4 ${
           spaceHeld || isPanning
             ? isPanning
               ? "cursor-grabbing"
@@ -583,7 +603,11 @@ export function CanvasViewport({
                       e.stopPropagation();
                       setIsDraggingSplit(true);
                     }}
-                    className="absolute top-1/2 z-20 flex h-7 w-4 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize items-center justify-center rounded-[5px] border border-white/40 bg-[#18181b]/90 text-[#f4f4f5] backdrop-blur-sm transition-colors hover:border-[#fc5f2b] hover:text-[#fc5f2b]"
+                    onTouchStart={(e) => {
+                      e.stopPropagation();
+                      setIsDraggingSplit(true);
+                    }}
+                    className="absolute top-1/2 z-20 flex h-8 w-5 -translate-x-1/2 -translate-y-1/2 touch-none cursor-ew-resize items-center justify-center rounded-[5px] border border-white/40 bg-[#18181b]/90 text-[#f4f4f5] backdrop-blur-sm transition-colors hover:border-[#fc5f2b] hover:text-[#fc5f2b] lg:h-7 lg:w-4"
                     style={{ left: `${splitPosition}%` }}
                   >
                     <span className="flex items-center gap-[2px]">
@@ -636,7 +660,7 @@ export function CanvasViewport({
         )}
 
         {/* Contained Floating Pill Toolbar (#18181b, rounded-[15px]) */}
-        <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-[15px] border border-white/[0.08] bg-[#18181b]/95 px-2.5 py-1.5 shadow-[0_2px_2px_rgba(0,0,0,0.05)] backdrop-blur-md">
+        <div className="absolute bottom-2 left-1/2 z-20 flex max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-0.5 overflow-x-auto rounded-[15px] border border-white/[0.08] bg-[#18181b]/95 px-2 py-1 shadow-[0_2px_2px_rgba(0,0,0,0.05)] backdrop-blur-md [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:bottom-3 lg:gap-1 lg:px-2.5 lg:py-1.5">
           <span className="hidden max-w-[110px] truncate pr-1 font-mono text-[11px] font-normal tracking-[-0.006em] text-[#71717a] lg:inline">
             {photo.width}×{photo.height}
           </span>
