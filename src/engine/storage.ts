@@ -1,4 +1,12 @@
-import { StudioProject } from "@/types/editor";
+import { EditorLayer, StudioProject } from "@/types/editor";
+import {
+  DEFAULT_DETAIL,
+  DEFAULT_DEVELOP,
+  DEFAULT_EFFECTS,
+  DEFAULT_ZONE_PARAMS,
+  cloneColorEditor,
+  cloneCurves,
+} from "./defaults";
 
 export const STORAGE_KEY = "rivas_studio_ai_project_v1";
 
@@ -6,6 +14,48 @@ export interface SaveResult {
   ok: boolean;
   reason?: "quota" | "unavailable" | "error";
   sizeKb: number;
+}
+
+/**
+ * Ensures older rivas-studio-project/v1 sidecars load cleanly with
+ * sensible defaults for Curves, Color Editor, Detail, and Film Effects.
+ */
+function normalizeLayer(raw: Partial<EditorLayer>): EditorLayer {
+  return {
+    id: raw.id ?? "lyr_migrated",
+    name: raw.name ?? "Capa",
+    type: raw.type ?? "color",
+    visible: raw.visible ?? true,
+    opacity: typeof raw.opacity === "number" ? raw.opacity : 100,
+    blendMode: raw.blendMode ?? "normal",
+    develop: { ...DEFAULT_DEVELOP, ...(raw.develop ?? {}) },
+    curves: cloneCurves(raw.curves),
+    colorEditor: cloneColorEditor(raw.colorEditor),
+    detail: { ...DEFAULT_DETAIL, ...(raw.detail ?? {}) },
+    effects: { ...DEFAULT_EFFECTS, ...(raw.effects ?? {}) },
+    zoneParams: {
+      skin: { ...DEFAULT_ZONE_PARAMS.skin, ...(raw.zoneParams?.skin ?? {}) },
+      eyes: { ...DEFAULT_ZONE_PARAMS.eyes, ...(raw.zoneParams?.eyes ?? {}) },
+      clothing: {
+        ...DEFAULT_ZONE_PARAMS.clothing,
+        ...(raw.zoneParams?.clothing ?? {}),
+      },
+      background: {
+        ...DEFAULT_ZONE_PARAMS.background,
+        ...(raw.zoneParams?.background ?? {}),
+      },
+    },
+    mask: raw.mask ?? {
+      enabled: false,
+      overlayVisible: false,
+      dataUrl: "",
+      width: 160,
+      height: 200,
+      source: "full",
+      revision: 1,
+    },
+    createdAt: raw.createdAt ?? new Date().toISOString(),
+  };
 }
 
 export function serializeProject(project: StudioProject): string {
@@ -63,13 +113,18 @@ export function parseProjectJson(raw: string): StudioProject | null {
     ) {
       return null;
     }
-    const validPhotos = data.photos.filter(
-      (p) =>
-        p &&
-        typeof p.id === "string" &&
-        typeof p.src === "string" &&
-        Array.isArray(p.layers)
-    );
+    const validPhotos = data.photos
+      .filter(
+        (p) =>
+          p &&
+          typeof p.id === "string" &&
+          typeof p.src === "string" &&
+          Array.isArray(p.layers)
+      )
+      .map((p) => ({
+        ...p,
+        layers: p.layers.map((l) => normalizeLayer(l)),
+      }));
     return {
       schema: "rivas-studio-project/v1",
       id: typeof data.id === "string" ? data.id : "proj_imported",

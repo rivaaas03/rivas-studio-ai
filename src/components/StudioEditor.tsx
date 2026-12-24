@@ -4,8 +4,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Loader2 } from "lucide-react";
 import {
   BrushToolState,
+  ColorEditorParams,
+  CurveChannel,
+  CurvePoint,
+  DetailParams,
   DevelopParams,
   EditorLayer,
+  EffectsParams,
   ExportFormat,
   HistogramData,
   LayerType,
@@ -19,12 +24,18 @@ import {
 } from "@/types/editor";
 import {
   DEFAULT_BRUSH,
+  DEFAULT_DETAIL,
   DEFAULT_DEVELOP,
+  DEFAULT_EFFECTS,
   DEFAULT_ZONE_PARAMS,
   LAYER_TYPE_META,
+  cloneColorEditor,
+  cloneCurves,
   cloneLayerForSync,
+  createDefaultColorEditor,
   createDefaultLayer,
 } from "@/engine/defaults";
+import { createDefaultCurves } from "@/engine/curveUtils";
 import { applyBrushDabToMask, fillMask, invertMask } from "@/engine/maskUtils";
 import {
   getActiveSegmentationProvider,
@@ -444,6 +455,148 @@ export function StudioEditor() {
     }));
   }, [handleUpdateLayer, selectedLayer]);
 
+  // Inspector: Curves (RGB, R, G, B)
+  const handleUpdateCurveChannel = useCallback(
+    (channel: CurveChannel, points: CurvePoint[]) => {
+      updateActivePhoto((p) => {
+        if (p.layers.length === 0) {
+          const fresh = createDefaultLayer("color", {
+            name: "Revelado Base",
+            curves: { ...createDefaultCurves(), [channel]: points },
+          });
+          return { ...p, layers: [fresh], selectedLayerId: fresh.id };
+        }
+        const targetId = p.selectedLayerId ?? p.layers[p.layers.length - 1].id;
+        return {
+          ...p,
+          selectedLayerId: targetId,
+          layers: p.layers.map((l) =>
+            l.id === targetId
+              ? {
+                  ...l,
+                  curves: {
+                    ...cloneCurves(l.curves),
+                    [channel]: points.map((pt) => ({ ...pt })),
+                  },
+                }
+              : l
+          ),
+        };
+      });
+    },
+    [updateActivePhoto]
+  );
+
+  const handleResetAllCurves = useCallback(() => {
+    if (!selectedLayer) return;
+    handleUpdateLayer(selectedLayer.id, (l) => ({
+      ...l,
+      curves: createDefaultCurves(),
+    }));
+  }, [handleUpdateLayer, selectedLayer]);
+
+  // Inspector: Color Editor / HSL Slices + Skin Tone mode
+  const handleUpdateColorEditor = useCallback(
+    (updater: (prev: ColorEditorParams) => ColorEditorParams) => {
+      updateActivePhoto((p) => {
+        if (p.layers.length === 0) {
+          const fresh = createDefaultLayer("color", {
+            name: "Revelado Base",
+            colorEditor: updater(createDefaultColorEditor()),
+          });
+          return { ...p, layers: [fresh], selectedLayerId: fresh.id };
+        }
+        const targetId = p.selectedLayerId ?? p.layers[p.layers.length - 1].id;
+        return {
+          ...p,
+          selectedLayerId: targetId,
+          layers: p.layers.map((l) =>
+            l.id === targetId
+              ? { ...l, colorEditor: updater(cloneColorEditor(l.colorEditor)) }
+              : l
+          ),
+        };
+      });
+    },
+    [updateActivePhoto]
+  );
+
+  const handleResetColorEditor = useCallback(() => {
+    if (!selectedLayer) return;
+    handleUpdateLayer(selectedLayer.id, (l) => ({
+      ...l,
+      colorEditor: createDefaultColorEditor(),
+    }));
+  }, [handleUpdateLayer, selectedLayer]);
+
+  // Inspector: Detail (Clarity / Structure)
+  const handleUpdateDetail = useCallback(
+    (patch: Partial<DetailParams>) => {
+      updateActivePhoto((p) => {
+        if (p.layers.length === 0) {
+          const fresh = createDefaultLayer("color", {
+            name: "Revelado Base",
+            detail: { ...DEFAULT_DETAIL, ...patch },
+          });
+          return { ...p, layers: [fresh], selectedLayerId: fresh.id };
+        }
+        const targetId = p.selectedLayerId ?? p.layers[p.layers.length - 1].id;
+        return {
+          ...p,
+          selectedLayerId: targetId,
+          layers: p.layers.map((l) =>
+            l.id === targetId
+              ? { ...l, detail: { ...DEFAULT_DETAIL, ...(l.detail ?? {}), ...patch } }
+              : l
+          ),
+        };
+      });
+    },
+    [updateActivePhoto]
+  );
+
+  const handleResetDetail = useCallback(() => {
+    if (!selectedLayer) return;
+    handleUpdateLayer(selectedLayer.id, (l) => ({
+      ...l,
+      detail: { ...DEFAULT_DETAIL },
+    }));
+  }, [handleUpdateLayer, selectedLayer]);
+
+  // Inspector: Effects (Vignette & Film Grain)
+  const handleUpdateEffects = useCallback(
+    (patch: Partial<EffectsParams>) => {
+      updateActivePhoto((p) => {
+        if (p.layers.length === 0) {
+          const fresh = createDefaultLayer("color", {
+            name: "Revelado Base",
+            effects: { ...DEFAULT_EFFECTS, ...patch },
+          });
+          return { ...p, layers: [fresh], selectedLayerId: fresh.id };
+        }
+        const targetId = p.selectedLayerId ?? p.layers[p.layers.length - 1].id;
+        return {
+          ...p,
+          selectedLayerId: targetId,
+          layers: p.layers.map((l) =>
+            l.id === targetId
+              ? { ...l, effects: { ...DEFAULT_EFFECTS, ...(l.effects ?? {}), ...patch } }
+              : l
+          ),
+        };
+      });
+    },
+    [updateActivePhoto]
+  );
+
+  const handleResetEffects = useCallback(() => {
+    if (!selectedLayer) return;
+    handleUpdateLayer(selectedLayer.id, (l) => ({
+      ...l,
+      effects: { ...DEFAULT_EFFECTS },
+    }));
+  }, [handleUpdateLayer, selectedLayer]);
+
   // Inspector: Zone Retouch (Evoto style)
   const findZoneLayerId = useCallback(
     (photo: PhotoAsset, zone: ZoneId): string | null => {
@@ -649,6 +802,10 @@ export function StudioEditor() {
               const cloned = cloneLayerForSync(srcLayer, mask);
               if (!options.includeColor) {
                 cloned.develop = { ...DEFAULT_DEVELOP };
+                cloned.curves = createDefaultCurves();
+                cloned.colorEditor = createDefaultColorEditor();
+                cloned.detail = { ...DEFAULT_DETAIL };
+                cloned.effects = { ...DEFAULT_EFFECTS };
               }
               if (!options.includeZones) {
                 cloned.zoneParams = {
@@ -678,12 +835,20 @@ export function StudioEditor() {
                   updatedLayers[idx] = {
                     ...updatedLayers[idx],
                     develop: { ...srcColor.develop },
+                    curves: cloneCurves(srcColor.curves),
+                    colorEditor: cloneColorEditor(srcColor.colorEditor),
+                    detail: { ...DEFAULT_DETAIL, ...(srcColor.detail ?? {}) },
+                    effects: { ...DEFAULT_EFFECTS, ...(srcColor.effects ?? {}) },
                   };
                 } else {
                   updatedLayers.unshift(
                     createDefaultLayer("color", {
                       name: srcColor.name,
                       develop: { ...srcColor.develop },
+                      curves: cloneCurves(srcColor.curves),
+                      colorEditor: cloneColorEditor(srcColor.colorEditor),
+                      detail: { ...DEFAULT_DETAIL, ...(srcColor.detail ?? {}) },
+                      effects: { ...DEFAULT_EFFECTS, ...(srcColor.effects ?? {}) },
                     })
                   );
                 }
@@ -929,6 +1094,14 @@ export function StudioEditor() {
           providerId={provider.id}
           onUpdateDevelop={handleUpdateDevelop}
           onResetDevelop={handleResetDevelop}
+          onUpdateCurveChannel={handleUpdateCurveChannel}
+          onResetAllCurves={handleResetAllCurves}
+          onUpdateColorEditor={handleUpdateColorEditor}
+          onResetColorEditor={handleResetColorEditor}
+          onUpdateDetail={handleUpdateDetail}
+          onResetDetail={handleResetDetail}
+          onUpdateEffects={handleUpdateEffects}
+          onResetEffects={handleResetEffects}
           onUpdateZoneParams={handleUpdateZoneParams}
           onResetZone={handleResetZone}
           onToggleZoneMaskOverlay={handleToggleZoneMaskOverlay}

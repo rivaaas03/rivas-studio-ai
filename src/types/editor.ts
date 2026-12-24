@@ -28,6 +28,69 @@ export interface DevelopParams {
   saturation: number;
 }
 
+export type CurveChannel = "rgb" | "r" | "g" | "b";
+
+export interface CurvePoint {
+  x: number; // normalized 0..1
+  y: number; // normalized 0..1
+}
+
+export interface CurvesParams {
+  rgb: CurvePoint[];
+  r: CurvePoint[];
+  g: CurvePoint[];
+  b: CurvePoint[];
+}
+
+export type ColorRangeId =
+  | "reds"
+  | "oranges"
+  | "yellows"
+  | "greens"
+  | "cyans"
+  | "blues"
+  | "magentas";
+
+export interface ColorSliceAdjustment {
+  /** Hue shift in degrees (-30 to +30) */
+  hue: number;
+  /** Saturation (-100 to +100) */
+  saturation: number;
+  /** Luminance (-100 to +100) */
+  luminance: number;
+}
+
+export type ColorRangesMap = Record<ColorRangeId, ColorSliceAdjustment>;
+
+export interface ColorEditorParams {
+  /** Isolates warm red/orange skin hues with saturation/luma protection */
+  skinToneMode: boolean;
+  /** Uniformity pull toward balanced natural skin hue (0..100) */
+  skinUniformity: number;
+  /** Per-range HSL slices */
+  ranges: ColorRangesMap;
+}
+
+export interface DetailParams {
+  /** Mid-frequency local contrast & volume (-100 to +100) */
+  clarity: number;
+  /** Fine-frequency surface crispness (-100 to +100) */
+  structure: number;
+}
+
+export interface EffectsParams {
+  /** Vignette intensity (-100 dark edges to +100 bright edges) */
+  vignetteAmount: number;
+  /** Transition softness (0 to 100) */
+  vignetteFeather: number;
+  /** Clear inner radius center (0 to 100) */
+  vignetteMidpoint: number;
+  /** Film grain amount/impact (0 to 100) */
+  grainAmount: number;
+  /** Film grain size & roughness (0 to 100) */
+  grainSize: number;
+}
+
 export interface SkinZoneParams {
   smoothing: number; // 0..100
   evenTone: number; // 0..100
@@ -87,6 +150,14 @@ export interface EditorLayer {
   blendMode: BlendMode;
   /** Develop & Color adjustments for this layer */
   develop: DevelopParams;
+  /** RGB & per-channel tone curves */
+  curves: CurvesParams;
+  /** HSL color slices & Skin Tone protection */
+  colorEditor: ColorEditorParams;
+  /** Mid/fine-frequency micro-contrast */
+  detail: DetailParams;
+  /** Elliptical vignette & organic film grain */
+  effects: EffectsParams;
   /** Optional zone-specific Evoto-style retouch parameters */
   zoneParams: ZoneParamsMap;
   /** Non-destructive mask attached to this layer */

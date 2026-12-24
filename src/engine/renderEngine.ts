@@ -1,15 +1,25 @@
 import {
+  ColorEditorParams,
+  CurvesParams,
+  DetailParams,
   DevelopParams,
   EditorLayer,
+  EffectsParams,
   HistogramData,
   PhotoAsset,
   ZoneParamsMap,
 } from "@/types/editor";
 import {
   BLEND_MODE_COMPOSITE,
+  COLOR_RANGE_META,
+  hasColorEditorAdjustments,
+  hasCurvesAdjustments,
+  hasDetailAdjustments,
   hasDevelopAdjustments,
+  hasEffectsAdjustments,
   hasZoneAdjustments,
 } from "./defaults";
+import { buildCurveLut, isIdentityCurve } from "./curveUtils";
 import { getSamplePortraitAnchors } from "./segmentationEngine";
 import { clamp, loadImageElement } from "@/lib/utils";
 
@@ -97,6 +107,9 @@ function createBlurredCopy(
   return blurred;
 }
 
+// ------------------------------------------------------------------
+// 1. Develop & Color (Basic EV, Contrast, Highlights, Shadows, Temp, Sat)
+// ------------------------------------------------------------------
 function applyDevelopToPixels(data: Uint8ClampedArray, develop: DevelopParams): void {
   const expMult = Math.pow(2, develop.exposure);
   const contrastFactor =
@@ -117,17 +130,14 @@ function applyDevelopToPixels(data: Uint8ClampedArray, develop: DevelopParams): 
     let g = (data[i + 1] / 255) * expMult;
     let b = (data[i + 2] / 255) * expMult;
 
-    // Soft shoulder roll-off when boosting exposure
     if (develop.exposure > 0) {
       r = r / (1 + 0.12 * Math.max(0, r - 0.65));
       g = g / (1 + 0.12 * Math.max(0, g - 0.65));
       b = b / (1 + 0.12 * Math.max(0, b - 0.65));
     }
 
-    // Luma for tonal masks
     const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
-    // Shadows recovery / deepening
     if (Math.abs(sh) > 0.001) {
       const shadowWeight = Math.pow(clamp(1 - luma, 0, 1), 1.9);
       const lift = sh * 0.36 * shadowWeight;
@@ -136,7 +146,6 @@ function applyDevelopToPixels(data: Uint8ClampedArray, develop: DevelopParams): 
       b += lift;
     }
 
-    // Highlights recovery / boost
     if (Math.abs(hi) > 0.001) {
       const hiWeight = Math.pow(clamp((luma - 0.25) / 0.75, 0, 1), 1.6);
       const shift = hi * 0.34 * hiWeight;
@@ -145,19 +154,16 @@ function applyDevelopToPixels(data: Uint8ClampedArray, develop: DevelopParams): 
       b += shift;
     }
 
-    // Temperature
     r *= rTemp;
     g *= gTemp;
     b *= bTemp;
 
-    // Contrast pivoted around mid-grey
     if (Math.abs(develop.contrast) > 0.1) {
       r = (r - 0.5) * contrastFactor + 0.5;
       g = (g - 0.5) * contrastFactor + 0.5;
       b = (b - 0.5) * contrastFactor + 0.5;
     }
 
-    // Saturation
     if (Math.abs(develop.saturation) > 0.1) {
       const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
       r = l + (r - l) * sat;
@@ -171,6 +177,364 @@ function applyDevelopToPixels(data: Uint8ClampedArray, develop: DevelopParams): 
   }
 }
 
+// ------------------------------------------------------------------
+// 2. Curves (Monotone Spline 256-entry LUT for RGB, R, G, B)
+// ------------------------------------------------------------------
+function applyCurvesToPixels(data: Uint8ClampedArray, curves: CurvesParams): void {
+  const useRgb = !isIdentityCurve(curves.rgb);
+  const useR = !isIdentityCurve(curves.r);
+  const useG = !isIdentityCurve(curves.g);
+  const useB = !isIdentityCurve(curves.b);
+  if (!useRgb && !useR && !useG && !useB) return;
+
+  const lutRgb = useRgb ? buildCurveLut(curves.rgb) : null;
+  const lutR = useR ? buildCurveLut(curves.r) : null;
+  const lutG = useG ? buildCurveLut(curves.g) : null;
+  const lutB = useB ? buildCurveLut(curves.b) : null;
+
+  for (let i = 0; i < data.length; i += 4) {
+    let r = data[i];
+    let g = data[i + 1];
+    let b = data[i + 2];
+
+    if (lutRgb) {
+      r = lutRgb[r];
+      g = lutRgb[g];
+      b = lutRgb[b];
+    }
+    if (lutR) r = lutR[r];
+    if (lutG) g = lutG[g];
+    if (lutB) b = lutB[b];
+
+    data[i] = r;
+    data[i + 1] = g;
+    data[i + 2] = b;
+  }
+}
+
+// ------------------------------------------------------------------
+// 3. Color Editor / HSL Slices + Skin Tone Protection
+// ------------------------------------------------------------------
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) * 0.5;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) / 6;
+  else if (max === gn) h = ((bn - rn) / d + 2) / 6;
+  else h = ((rn - gn) / d + 4) / 6;
+  return [h * 360, s, l];
+}
+
+function hue2rgb(p: number, q: number, t: number): number {
+  let tt = t;
+  if (tt < 0) tt += 1;
+  if (tt > 1) tt -= 1;
+  if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+  if (tt < 1 / 2) return q;
+  if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+  return p;
+}
+
+function hslToRgb(hDeg: number, s: number, l: number): [number, number, number] {
+  const h = (((hDeg % 360) + 360) % 360) / 360;
+  const sc = clamp(s, 0, 1);
+  const lc = clamp(l, 0, 1);
+  if (sc === 0) {
+    const v = Math.round(lc * 255);
+    return [v, v, v];
+  }
+  const q = lc < 0.5 ? lc * (1 + sc) : lc + sc - lc * sc;
+  const p = 2 * lc - q;
+  return [
+    Math.round(hue2rgb(p, q, h + 1 / 3) * 255),
+    Math.round(hue2rgb(p, q, h) * 255),
+    Math.round(hue2rgb(p, q, h - 1 / 3) * 255),
+  ];
+}
+
+function circularHueDistance(a: number, b: number): number {
+  const diff = Math.abs(a - b) % 360;
+  return diff > 180 ? 360 - diff : diff;
+}
+
+function signedHueDelta(fromDeg: number, toDeg: number): number {
+  let d = (toDeg - fromDeg + 540) % 360 - 180;
+  if (d < -180) d += 360;
+  return d;
+}
+
+function applyColorEditorToPixels(
+  data: Uint8ClampedArray,
+  ce: ColorEditorParams
+): void {
+  const activeSlices = COLOR_RANGE_META.filter((m) => {
+    const adj = ce.ranges[m.id];
+    return (
+      adj &&
+      (Math.abs(adj.hue) > 0.1 ||
+        Math.abs(adj.saturation) > 0.1 ||
+        Math.abs(adj.luminance) > 0.1)
+    );
+  }).map((m) => ({
+    ...m,
+    adj: ce.ranges[m.id],
+  }));
+
+  const skinMode = ce.skinToneMode;
+  const uniformity = skinMode ? clamp(ce.skinUniformity / 100, 0, 1) : 0;
+
+  if (activeSlices.length === 0 && uniformity <= 0.001) return;
+
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    const [hOrig, sOrig, lOrig] = rgbToHsl(r, g, b);
+
+    // Protect pure neutral greys/blacks/whites from unnatural color casts
+    if (sOrig < 0.04 || lOrig < 0.02 || lOrig > 0.985) continue;
+
+    let satGuard = clamp((sOrig - 0.04) / 0.16, 0, 1);
+
+    // Skin Tone isolation mask (Capture One Skin Tone mode)
+    let skinWeight = 1;
+    if (skinMode) {
+      const skinHueDist = circularHueDistance(hOrig, 22);
+      const hW = skinHueDist < 36 ? 0.5 + 0.5 * Math.cos((skinHueDist / 36) * Math.PI) : 0;
+      const sW = sOrig > 0.08 && sOrig < 0.78 ? 1 : sOrig <= 0.08 ? 0 : clamp((0.86 - sOrig) / 0.08, 0, 1);
+      const lW = lOrig > 0.12 && lOrig < 0.88 ? 1 : lOrig <= 0.12 ? clamp((lOrig - 0.05) / 0.07, 0, 1) : clamp((0.94 - lOrig) / 0.06, 0, 1);
+      skinWeight = hW * sW * lW;
+      satGuard *= skinWeight;
+    }
+
+    let dHue = 0;
+    let dSat = 0;
+    let dLum = 0;
+
+    for (let sIdx = 0; sIdx < activeSlices.length; sIdx++) {
+      const sl = activeSlices[sIdx];
+      // In Skin Tone mode, emphasize reds & oranges and mute cool ranges
+      if (skinMode && sl.id !== "reds" && sl.id !== "oranges" && sl.id !== "yellows") {
+        continue;
+      }
+      const dist = circularHueDistance(hOrig, sl.centerHue);
+      if (dist >= sl.halfWidth) continue;
+      // Raised-cosine bell falloff for silky transitions without banding
+      const w = (0.5 + 0.5 * Math.cos((dist / sl.halfWidth) * Math.PI)) * satGuard;
+      dHue += sl.adj.hue * w;
+      dSat += (sl.adj.saturation / 100) * w;
+      dLum += (sl.adj.luminance / 100) * w;
+    }
+
+    // Gentle Skin Tone uniformity pull toward canonical warm peach hue (22 deg)
+    if (uniformity > 0.001 && skinWeight > 0.01) {
+      dHue += signedHueDelta(hOrig, 22) * uniformity * 0.65 * skinWeight;
+    }
+
+    if (Math.abs(dHue) < 0.05 && Math.abs(dSat) < 0.001 && Math.abs(dLum) < 0.001) {
+      continue;
+    }
+
+    const nextH = hOrig + dHue;
+    const nextS = dSat >= 0 ? sOrig + dSat * (1 - sOrig * 0.55) : sOrig * (1 + dSat);
+    const nextL =
+      dLum >= 0 ? lOrig + dLum * (1 - lOrig) * 0.42 : lOrig + dLum * lOrig * 0.48;
+
+    const [nr, ng, nb] = hslToRgb(nextH, nextS, nextL);
+    data[i] = nr;
+    data[i + 1] = ng;
+    data[i + 2] = nb;
+  }
+}
+
+// ------------------------------------------------------------------
+// 4. Detail: Clarity (mid-freq volume) & Structure (fine texture)
+// ------------------------------------------------------------------
+function applyDetailToCanvas(canvas: HTMLCanvasElement, detail: DetailParams): void {
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  const minDim = Math.min(w, h);
+
+  const hasClarity = Math.abs(detail.clarity) > 0.1;
+  const hasStructure = Math.abs(detail.structure) > 0.1;
+  if (!hasClarity && !hasStructure) return;
+
+  const clarityBlur = hasClarity
+    ? createBlurredCopy(canvas, Math.max(4, minDim * 0.016))
+        .getContext("2d")
+        ?.getImageData(0, 0, w, h).data ?? null
+    : null;
+
+  const structBlur = hasStructure
+    ? createBlurredCopy(canvas, Math.max(1.1, minDim * 0.0038))
+        .getContext("2d")
+        ?.getImageData(0, 0, w, h).data ?? null
+    : null;
+
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+  const cAmt = (detail.clarity / 100) * 1.15;
+  const sAmt = (detail.structure / 100) * 1.05;
+
+  for (let i = 0; i < d.length; i += 4) {
+    let r = d[i];
+    let g = d[i + 1];
+    let b = d[i + 2];
+
+    const luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    // Midtone protection curve (max at 0.5, eases softly near 0 and 1)
+    const midWeight = 0.25 + 0.75 * (4 * luma * (1 - luma));
+
+    if (clarityBlur) {
+      const wC = cAmt * midWeight;
+      r += (r - clarityBlur[i]) * wC;
+      g += (g - clarityBlur[i + 1]) * wC;
+      b += (b - clarityBlur[i + 2]) * wC;
+    }
+
+    if (structBlur) {
+      // Structure emphasizes fine edges even subtly into highlights/shadows
+      const wS = sAmt * (0.45 + 0.55 * midWeight);
+      r += (r - structBlur[i]) * wS;
+      g += (g - structBlur[i + 1]) * wS;
+      b += (b - structBlur[i + 2]) * wS;
+    }
+
+    d[i] = clamp(Math.round(r), 0, 255);
+    d[i + 1] = clamp(Math.round(g), 0, 255);
+    d[i + 2] = clamp(Math.round(b), 0, 255);
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+}
+
+// ------------------------------------------------------------------
+// 5. Effects: Elliptical Vignette & Organic Film Grain (Soft Light)
+// ------------------------------------------------------------------
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function applyEffectsToCanvas(
+  canvas: HTMLCanvasElement,
+  effects: EffectsParams
+): void {
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  const maxDim = Math.max(w, h);
+
+  // Elliptical Vignette (negative = darken edges, positive = lighten edges)
+  if (Math.abs(effects.vignetteAmount) > 0.1) {
+    const amt = effects.vignetteAmount / 100;
+    const midpoint = clamp(effects.vignetteMidpoint / 100, 0.05, 0.95);
+    const feather = clamp(effects.vignetteFeather / 100, 0.05, 1);
+
+    const innerNorm = midpoint * 0.65;
+    const outerNorm = innerNorm + 0.18 + feather * 0.85;
+    const color = amt < 0 ? "0,0,0" : "248,244,236";
+    const peakAlpha = Math.abs(amt) * (amt < 0 ? 0.88 : 0.62);
+
+    const vCanvas = document.createElement("canvas");
+    vCanvas.width = w;
+    vCanvas.height = h;
+    const vctx = vCanvas.getContext("2d");
+    if (vctx) {
+      vctx.translate(w * 0.5, h * 0.5);
+      vctx.scale(w * 0.5, h * 0.5);
+      const grad = vctx.createRadialGradient(0, 0, innerNorm, 0, 0, outerNorm);
+      grad.addColorStop(0, `rgba(${color}, 0)`);
+      grad.addColorStop(0.65, `rgba(${color}, ${peakAlpha * 0.48})`);
+      grad.addColorStop(1, `rgba(${color}, ${peakAlpha})`);
+      vctx.fillStyle = grad;
+      vctx.fillRect(-1.5, -1.5, 3, 3);
+      ctx.save();
+      ctx.globalCompositeOperation = "source-over";
+      ctx.drawImage(vCanvas, 0, 0);
+      ctx.restore();
+    }
+  }
+
+  // Realistic organic monochromatic Film Grain blended via Soft Light / Overlay
+  if (effects.grainAmount > 0.1) {
+    const impact = clamp(effects.grainAmount / 100, 0, 1);
+    const sizeNorm = clamp(effects.grainSize / 100, 0, 1);
+    // Scale noise resolution inversely with grain size so higher size = coarser clumps
+    const grainScale = 1 + sizeNorm * 2.4;
+    const nw = Math.max(96, Math.round(w / grainScale));
+    const nh = Math.max(96, Math.round(h / grainScale));
+
+    const noiseCanvas = document.createElement("canvas");
+    noiseCanvas.width = nw;
+    noiseCanvas.height = nh;
+    const nctx = noiseCanvas.getContext("2d");
+    if (nctx) {
+      const nImg = nctx.createImageData(nw, nh);
+      const nd = nImg.data;
+      const rng = mulberry32(4219 + Math.round(effects.grainSize * 37));
+      // Blend uniform + soft triangular distribution for authentic silver-halide clumping
+      const amp = 75 + sizeNorm * 65;
+      for (let i = 0; i < nd.length; i += 4) {
+        const tri = (rng() + rng() - 1) * amp;
+        const v = clamp(Math.round(128 + tri), 0, 255);
+        nd[i] = v;
+        nd[i + 1] = v;
+        nd[i + 2] = v;
+        nd[i + 3] = 255;
+      }
+      nctx.putImageData(nImg, 0, 0);
+
+      // Slight blur to give analog roughness rather than harsh digital static
+      const scaledCanvas = document.createElement("canvas");
+      scaledCanvas.width = w;
+      scaledCanvas.height = h;
+      const sctx = scaledCanvas.getContext("2d");
+      if (sctx) {
+        sctx.imageSmoothingEnabled = true;
+        const roughnessBlur = sizeNorm * (maxDim > 1000 ? 0.85 : 0.45);
+        if (roughnessBlur > 0.15) {
+          sctx.filter = `blur(${roughnessBlur.toFixed(2)}px)`;
+        }
+        sctx.drawImage(noiseCanvas, 0, 0, w, h);
+        sctx.filter = "none";
+
+        // Soft Light base pass + gentle Overlay punch at higher grain amounts
+        ctx.save();
+        ctx.globalCompositeOperation = "soft-light";
+        ctx.globalAlpha = clamp(impact * 0.72, 0, 0.78);
+        ctx.drawImage(scaledCanvas, 0, 0);
+
+        if (impact > 0.35) {
+          ctx.globalCompositeOperation = "overlay";
+          ctx.globalAlpha = (impact - 0.35) * 0.32;
+          ctx.drawImage(scaledCanvas, 0, 0);
+        }
+        ctx.restore();
+      }
+    }
+  }
+}
+
+// ------------------------------------------------------------------
+// 6. AI Zone Retouch (Evoto-style Piel, Ojos, Ropa, Fondo)
+// ------------------------------------------------------------------
 function applyZonesToCanvas(
   layerCanvas: HTMLCanvasElement,
   zones: ZoneParamsMap,
@@ -182,7 +546,6 @@ function applyZonesToCanvas(
   const h = layerCanvas.height;
   const minDim = Math.min(w, h);
 
-  // 1. Skin Zone — frequency-separation-inspired smoothing, even tone, shine control
   if (hasZoneAdjustments(zones, "skin")) {
     const { smoothing, evenTone, shineControl } = zones.skin;
     let blurData: Uint8ClampedArray | null = null;
@@ -203,7 +566,6 @@ function applyZonesToCanvas(
       let g = d[i + 1];
       let b = d[i + 2];
 
-      // Bilateral-style edge preservation so facial contours stay crisp
       if (blurData && smoothAmt > 0) {
         const br = blurData[i];
         const bg = blurData[i + 1];
@@ -216,7 +578,6 @@ function applyZonesToCanvas(
         b = b + (bb - b) * blend;
       }
 
-      // Even tone: harmonize redness/yellow spikes toward balanced studio warmth
       if (evenAmt > 0) {
         const luma = 0.299 * r + 0.587 * g + 0.114 * b;
         const targetR = luma * 1.1;
@@ -227,7 +588,6 @@ function applyZonesToCanvas(
         b = b + (targetB - b) * evenAmt;
       }
 
-      // Specular shine suppression on forehead/nose bridge
       if (shineAmt > 0) {
         const luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
         if (luma > 0.62) {
@@ -245,7 +605,6 @@ function applyZonesToCanvas(
     ctx.putImageData(imgData, 0, 0);
   }
 
-  // 2. Eyes Zone — brighten iris/sclera, reduce redness, studio catchlights
   if (hasZoneAdjustments(zones, "eyes")) {
     const { brighten, reduceRedness, catchlight } = zones.eyes;
     const imgData = ctx.getImageData(0, 0, w, h);
@@ -264,7 +623,6 @@ function applyZonesToCanvas(
         r *= boost;
         g *= boost;
         b *= boost;
-        // Subtle crispness around iris midtones
         const mid = (r + g + b) / 3;
         r = mid + (r - mid) * (1 + brightAmt * 0.25);
         g = mid + (g - mid) * (1 + brightAmt * 0.25);
@@ -303,7 +661,6 @@ function applyZonesToCanvas(
     }
   }
 
-  // 3. Clothing Zone — soften fabric wrinkles, lint suppression, tone shift
   if (hasZoneAdjustments(zones, "clothing")) {
     const { softenWrinkles, removeLint, toneShift } = zones.clothing;
     let blurData: Uint8ClampedArray | null = null;
@@ -342,7 +699,6 @@ function applyZonesToCanvas(
       if (blurData && lintAmt > 0) {
         const luma = 0.299 * r + 0.587 * g + 0.114 * b;
         const bLuma = 0.299 * blurData[i] + 0.587 * blurData[i + 1] + 0.114 * blurData[i + 2];
-        // Isolated bright dust/lint speck relative to surrounding weave
         if (luma - bLuma > 24) {
           const blend = clamp(lintAmt * 0.92, 0, 1);
           r = r + (blurData[i] - r) * blend;
@@ -352,7 +708,6 @@ function applyZonesToCanvas(
       }
 
       if (Math.abs(shift) > 0.001) {
-        // Subtle garment warmth / cool slate shift
         r *= 1 + shift * 0.18;
         g *= 1 + shift * 0.04;
         b *= 1 - shift * 0.18;
@@ -365,7 +720,6 @@ function applyZonesToCanvas(
     ctx.putImageData(imgData, 0, 0);
   }
 
-  // 4. Background Zone — distraction clean, bokeh blur, edge vignette
   if (hasZoneAdjustments(zones, "background")) {
     const { cleanDistractions, blur, vignette } = zones.background;
 
@@ -384,7 +738,6 @@ function applyZonesToCanvas(
       ctx.restore();
 
       if (cleanDistractions > 0.1) {
-        // Gentle tonal leveling to calm distracting highlights on backdrop
         const imgData = ctx.getImageData(0, 0, w, h);
         const d = imgData.data;
         const amt = (cleanDistractions / 100) * 0.28;
@@ -449,7 +802,6 @@ export async function renderPhotoToCanvas(
     return { width: targetW, height: targetH, layersApplied: 0 };
   }
 
-  // Draw untouched base image
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = "source-over";
   ctx.drawImage(img, 0, 0, targetW, targetH);
@@ -462,29 +814,58 @@ export async function renderPhotoToCanvas(
     workCanvas.height = targetH;
     const workCtx = workCanvas.getContext("2d", { willReadFrequently: true });
 
-    // Iterate bottom-to-top (z-order: index 0 is closest to base image)
     for (const layer of photo.layers) {
       if (!layer.visible || layer.opacity <= 0) continue;
 
       const needsDevelop = hasDevelopAdjustments(layer.develop);
+      const needsCurves = hasCurvesAdjustments(layer.curves);
+      const needsColorEditor = hasColorEditorAdjustments(layer.colorEditor);
+      const needsDetail = hasDetailAdjustments(layer.detail);
+      const needsEffects = hasEffectsAdjustments(layer.effects);
       const needsZones = hasZoneAdjustments(layer.zoneParams);
-      if (!needsDevelop && !needsZones) continue;
+
+      if (
+        !needsDevelop &&
+        !needsCurves &&
+        !needsColorEditor &&
+        !needsDetail &&
+        !needsEffects &&
+        !needsZones
+      ) {
+        continue;
+      }
       if (!workCtx) continue;
 
-      // Start each layer from current composited stack state for realistic stacking
       workCtx.globalCompositeOperation = "source-over";
       workCtx.globalAlpha = 1;
       workCtx.clearRect(0, 0, targetW, targetH);
       workCtx.drawImage(outputCanvas, 0, 0, targetW, targetH);
 
-      if (needsDevelop) {
+      // Single pixel readback pass for Develop + Curves LUT + Color Editor HSL
+      if (needsDevelop || needsCurves || needsColorEditor) {
         const imgData = workCtx.getImageData(0, 0, targetW, targetH);
-        applyDevelopToPixels(imgData.data, layer.develop);
+        if (needsDevelop) {
+          applyDevelopToPixels(imgData.data, layer.develop);
+        }
+        if (needsCurves) {
+          applyCurvesToPixels(imgData.data, layer.curves);
+        }
+        if (needsColorEditor) {
+          applyColorEditorToPixels(imgData.data, layer.colorEditor);
+        }
         workCtx.putImageData(imgData, 0, 0);
+      }
+
+      if (needsDetail) {
+        applyDetailToCanvas(workCanvas, layer.detail);
       }
 
       if (needsZones) {
         applyZonesToCanvas(workCanvas, layer.zoneParams, photo.sampleKey);
+      }
+
+      if (needsEffects) {
+        applyEffectsToCanvas(workCanvas, layer.effects);
       }
 
       // Clip layer output using its grayscale mask if enabled
@@ -504,7 +885,6 @@ export async function renderPhotoToCanvas(
         }
       }
 
-      // Composite layer onto output respecting opacity and blend mode
       ctx.save();
       ctx.globalAlpha = clamp(layer.opacity / 100, 0, 1);
       ctx.globalCompositeOperation = BLEND_MODE_COMPOSITE[layer.blendMode];
@@ -542,7 +922,6 @@ export async function renderPhotoToCanvas(
           tctx.drawImage(alphaMask, 0, 0, targetW, targetH);
           tctx.globalCompositeOperation = "source-over";
         } else {
-          // Empty unsegmented mask -> show faint border tint only
           continue;
         }
         ctx.save();
@@ -573,7 +952,6 @@ export function computeHistogram(canvas: HTMLCanvasElement, bins = 96): Histogra
   const w = canvas.width;
   const h = canvas.height;
   const data = ctx.getImageData(0, 0, w, h).data;
-  // Stride pixels for fast interactive readout
   const stride = Math.max(1, Math.floor((w * h) / 28000)) * 4;
   let maxVal = 1;
 
@@ -611,7 +989,7 @@ export async function exportRenderedPhoto(
 ): Promise<string> {
   const exportCanvas = document.createElement("canvas");
   await renderPhotoToCanvas(photo, exportCanvas, {
-    maxEdge: 0, // Full resolution
+    maxEdge: 0,
     showMaskOverlays: false,
     bypassAllLayers: false,
   });

@@ -1,14 +1,21 @@
 import {
   BlendMode,
   BrushToolState,
+  ColorEditorParams,
+  ColorRangeId,
+  ColorRangesMap,
+  CurvesParams,
+  DetailParams,
   DevelopParams,
   EditorLayer,
+  EffectsParams,
   LayerMask,
   LayerType,
   ZoneId,
   ZoneParamsMap,
 } from "@/types/editor";
 import { uid } from "@/lib/utils";
+import { createDefaultCurves, isIdentityCurve } from "./curveUtils";
 
 export const BLEND_MODES: { value: BlendMode; label: string }[] = [
   { value: "normal", label: "Normal" },
@@ -26,6 +33,44 @@ export const BLEND_MODE_COMPOSITE: Record<BlendMode, GlobalCompositeOperation> =
   "soft-light": "soft-light",
 };
 
+export const COLOR_RANGE_META: {
+  id: ColorRangeId;
+  label: string;
+  shortLabel: string;
+  swatch: string;
+  centerHue: number;
+  halfWidth: number;
+}[] = [
+  { id: "reds", label: "Rojos", shortLabel: "R", swatch: "#c84646", centerHue: 0, halfWidth: 34 },
+  {
+    id: "oranges",
+    label: "Naranjas / Piel",
+    shortLabel: "N",
+    swatch: "#d2844c",
+    centerHue: 28,
+    halfWidth: 32,
+  },
+  {
+    id: "yellows",
+    label: "Amarillos",
+    shortLabel: "A",
+    swatch: "#ccb14f",
+    centerHue: 60,
+    halfWidth: 32,
+  },
+  { id: "greens", label: "Verdes", shortLabel: "V", swatch: "#5a9a68", centerHue: 128, halfWidth: 46 },
+  { id: "cyans", label: "Cianes", shortLabel: "C", swatch: "#4ca0a8", centerHue: 185, halfWidth: 38 },
+  { id: "blues", label: "Azules", shortLabel: "Az", swatch: "#4d74b8", centerHue: 235, halfWidth: 42 },
+  {
+    id: "magentas",
+    label: "Magentas",
+    shortLabel: "M",
+    swatch: "#a85296",
+    centerHue: 306,
+    halfWidth: 44,
+  },
+];
+
 export const LAYER_TYPE_META: Record<
   LayerType,
   { label: string; shortLabel: string; description: string; badgeColor: string }
@@ -33,8 +78,8 @@ export const LAYER_TYPE_META: Record<
   color: {
     label: "Color / Luz",
     shortLabel: "Color",
-    description: "Ajustes globales o enmascarados de revelado y tono",
-    badgeColor: "#d29b56",
+    description: "Ajustes globales o enmascarados de revelado, curvas y tono",
+    badgeColor: "#c6a87c",
   },
   skin: {
     label: "Piel",
@@ -71,6 +116,39 @@ export const DEFAULT_DEVELOP: DevelopParams = {
   saturation: 0,
 };
 
+export function createDefaultColorRanges(): ColorRangesMap {
+  return {
+    reds: { hue: 0, saturation: 0, luminance: 0 },
+    oranges: { hue: 0, saturation: 0, luminance: 0 },
+    yellows: { hue: 0, saturation: 0, luminance: 0 },
+    greens: { hue: 0, saturation: 0, luminance: 0 },
+    cyans: { hue: 0, saturation: 0, luminance: 0 },
+    blues: { hue: 0, saturation: 0, luminance: 0 },
+    magentas: { hue: 0, saturation: 0, luminance: 0 },
+  };
+}
+
+export function createDefaultColorEditor(): ColorEditorParams {
+  return {
+    skinToneMode: false,
+    skinUniformity: 0,
+    ranges: createDefaultColorRanges(),
+  };
+}
+
+export const DEFAULT_DETAIL: DetailParams = {
+  clarity: 0,
+  structure: 0,
+};
+
+export const DEFAULT_EFFECTS: EffectsParams = {
+  vignetteAmount: 0,
+  vignetteFeather: 55,
+  vignetteMidpoint: 48,
+  grainAmount: 0,
+  grainSize: 32,
+};
+
 export const DEFAULT_ZONE_PARAMS: ZoneParamsMap = {
   skin: { smoothing: 0, evenTone: 0, shineControl: 0 },
   eyes: { brighten: 0, reduceRedness: 0, catchlight: 0 },
@@ -86,9 +164,36 @@ export const DEFAULT_BRUSH: BrushToolState = {
   strength: 85,
 };
 
-export const FULL_MASK_DATA_URL_CACHE = {
-  white: "",
-};
+export function cloneCurves(curves?: CurvesParams): CurvesParams {
+  if (!curves) return createDefaultCurves();
+  return {
+    rgb: (curves.rgb ?? createDefaultCurves().rgb).map((p) => ({ ...p })),
+    r: (curves.r ?? createDefaultCurves().r).map((p) => ({ ...p })),
+    g: (curves.g ?? createDefaultCurves().g).map((p) => ({ ...p })),
+    b: (curves.b ?? createDefaultCurves().b).map((p) => ({ ...p })),
+  };
+}
+
+export function cloneColorEditor(ce?: ColorEditorParams): ColorEditorParams {
+  const base = createDefaultColorRanges();
+  if (ce?.ranges) {
+    for (const meta of COLOR_RANGE_META) {
+      const r = ce.ranges[meta.id];
+      if (r) {
+        base[meta.id] = {
+          hue: typeof r.hue === "number" ? r.hue : 0,
+          saturation: typeof r.saturation === "number" ? r.saturation : 0,
+          luminance: typeof r.luminance === "number" ? r.luminance : 0,
+        };
+      }
+    }
+  }
+  return {
+    skinToneMode: Boolean(ce?.skinToneMode),
+    skinUniformity: typeof ce?.skinUniformity === "number" ? ce.skinUniformity : 0,
+    ranges: base,
+  };
+}
 
 export function createSolidMaskDataUrl(fillWhite: boolean, width = 256, height = 320): string {
   if (typeof document === "undefined") {
@@ -120,6 +225,10 @@ export function createDefaultLayer(
     name?: string;
     mask?: LayerMask;
     develop?: Partial<DevelopParams>;
+    curves?: CurvesParams;
+    colorEditor?: ColorEditorParams;
+    detail?: Partial<DetailParams>;
+    effects?: Partial<EffectsParams>;
     zoneParams?: Partial<ZoneParamsMap>;
     opacity?: number;
     blendMode?: BlendMode;
@@ -145,6 +254,10 @@ export function createDefaultLayer(
     opacity: options?.opacity ?? 100,
     blendMode: options?.blendMode ?? "normal",
     develop: { ...DEFAULT_DEVELOP, ...(options?.develop ?? {}) },
+    curves: cloneCurves(options?.curves),
+    colorEditor: cloneColorEditor(options?.colorEditor),
+    detail: { ...DEFAULT_DETAIL, ...(options?.detail ?? {}) },
+    effects: { ...DEFAULT_EFFECTS, ...(options?.effects ?? {}) },
     zoneParams: {
       skin: { ...DEFAULT_ZONE_PARAMS.skin, ...(options?.zoneParams?.skin ?? {}) },
       eyes: { ...DEFAULT_ZONE_PARAMS.eyes, ...(options?.zoneParams?.eyes ?? {}) },
@@ -170,6 +283,40 @@ export function hasDevelopAdjustments(d: DevelopParams): boolean {
   );
 }
 
+export function hasCurvesAdjustments(c?: CurvesParams): boolean {
+  if (!c) return false;
+  return (
+    !isIdentityCurve(c.rgb) ||
+    !isIdentityCurve(c.r) ||
+    !isIdentityCurve(c.g) ||
+    !isIdentityCurve(c.b)
+  );
+}
+
+export function hasColorEditorAdjustments(ce?: ColorEditorParams): boolean {
+  if (!ce) return false;
+  if (ce.skinToneMode && ce.skinUniformity > 0.1) return true;
+  return COLOR_RANGE_META.some((m) => {
+    const r = ce.ranges[m.id];
+    return (
+      r &&
+      (Math.abs(r.hue) > 0.1 ||
+        Math.abs(r.saturation) > 0.1 ||
+        Math.abs(r.luminance) > 0.1)
+    );
+  });
+}
+
+export function hasDetailAdjustments(d?: DetailParams): boolean {
+  if (!d) return false;
+  return Math.abs(d.clarity) > 0.1 || Math.abs(d.structure) > 0.1;
+}
+
+export function hasEffectsAdjustments(e?: EffectsParams): boolean {
+  if (!e) return false;
+  return Math.abs(e.vignetteAmount) > 0.1 || e.grainAmount > 0.1;
+}
+
 export function hasZoneAdjustments(z: ZoneParamsMap, zone?: ZoneId): boolean {
   const checkSkin =
     z.skin.smoothing > 0.1 || z.skin.evenTone > 0.1 || z.skin.shineControl > 0.1;
@@ -193,7 +340,14 @@ export function hasZoneAdjustments(z: ZoneParamsMap, zone?: ZoneId): boolean {
 
 export function isLayerEdited(layer: EditorLayer): boolean {
   if (!layer.visible || layer.opacity <= 0) return false;
-  return hasDevelopAdjustments(layer.develop) || hasZoneAdjustments(layer.zoneParams);
+  return (
+    hasDevelopAdjustments(layer.develop) ||
+    hasCurvesAdjustments(layer.curves) ||
+    hasColorEditorAdjustments(layer.colorEditor) ||
+    hasDetailAdjustments(layer.detail) ||
+    hasEffectsAdjustments(layer.effects) ||
+    hasZoneAdjustments(layer.zoneParams)
+  );
 }
 
 export function cloneLayerForSync(
@@ -205,6 +359,10 @@ export function cloneLayerForSync(
     ...source,
     id: uid("lyr"),
     develop: { ...source.develop },
+    curves: cloneCurves(source.curves),
+    colorEditor: cloneColorEditor(source.colorEditor),
+    detail: { ...DEFAULT_DETAIL, ...(source.detail ?? {}) },
+    effects: { ...DEFAULT_EFFECTS, ...(source.effects ?? {}) },
     zoneParams: {
       skin: { ...source.zoneParams.skin },
       eyes: { ...source.zoneParams.eyes },
