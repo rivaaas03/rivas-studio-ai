@@ -2,13 +2,15 @@
 
 import React from "react";
 import Link from "next/link";
-import { ArrowRight, Check } from "lucide-react";
-import { motion } from "framer-motion";
+import { ArrowRight } from "lucide-react";
+import { motion, useInView } from "framer-motion";
 import {
   ScrollOpacityText,
   WordsPullUp,
   WordsPullUpMultiStyle,
 } from "./MotionPrimitives";
+
+const EXPO_OUT = [0.16, 1, 0.3, 1] as const;
 
 const NAV_ITEMS = [
   { label: "Sesiones", href: "#modulos" },
@@ -18,46 +20,37 @@ const NAV_ITEMS = [
   { label: "Ajustes", href: "/studio" },
 ];
 
-const MODULE_CARDS = [
+const MODULE_ROWS = [
   {
     id: "modulo-piel",
-    index: "(01)",
-    title: "Retoque de Piel.",
-    thumb: "/home/thumb-skin.jpg",
-    thumbAlt: "Ilustración monocroma de textura real de piel",
-    features: [
-      "Limpieza puntual sin halos artificiales",
-      "Suavidad preservando el poro natural",
-      "Matizador entre tonos y control de brillos",
-    ],
+    index: "01",
+    title: "Retoque de Piel",
+    summary: "Textura real, limpieza puntual y control de brillos sin artificios.",
   },
   {
     id: "modulo-zonas",
-    index: "(02)",
-    title: "IA por Zonas.",
-    thumb: "/home/thumb-zones.jpg",
-    thumbAlt: "Lente óptica de estudio con reflejo ámbar",
-    features: [
-      "Fondo: desenfoque y limpieza de distracciones",
-      "Ropa: suavizar arrugas, pelusas y ajuste de tono",
-      "Ojos: aclarar mirada, rojeces y catchlight",
-    ],
+    index: "02",
+    title: "IA por Zonas",
+    summary: "Fondo, ropa y ojos aislados con máscaras automáticas y pincel manual.",
+  },
+  {
+    id: "modulo-color",
+    index: "03",
+    title: "Color y Curvas",
+    summary: "Curvas RGB, rangos HSL con tono de piel, claridad y grano fílmico.",
   },
   {
     id: "modulo-capas",
-    index: "(03)",
-    title: "Sesiones y Capas.",
-    thumb: "/home/thumb-layers.jpg",
-    thumbAlt: "Placas de cristal translúcido apiladas en estudio oscuro",
-    features: [
-      "Stack reordenable con drag-and-drop",
-      "Opacidad, máscaras y 5 modos de fusión",
-      "Sincronización en lote y sidecar JSON",
-    ],
+    index: "04",
+    title: "Sesiones y Capas",
+    summary: "Stack reordenable, sincronización en lote y respaldo JSON local.",
   },
 ];
 
 export function HomeHub() {
+  const modulesRef = React.useRef<HTMLDivElement | null>(null);
+  const modulesInView = useInView(modulesRef, { once: true, amount: "some" });
+
   return (
     <div className="font-home min-h-screen w-full bg-[#000000] text-[#E1E0CC]">
       {/* =======================================================
@@ -169,100 +162,83 @@ export function HomeHub() {
       </section>
 
       {/* =======================================================
-          SECTION 3: FEATURES / MÓDULOS (4-column grid on .bg-noise)
+          SECTION 3: FLUJOS / MÓDULOS (Minimal editorial hairline strip on .bg-noise)
           ======================================================= */}
       <section
         id="modulos"
         className="bg-noise w-full overflow-hidden px-4 py-20 md:px-6 md:py-28"
       >
-        <div className="relative z-10 mx-auto max-w-[1380px]">
-          <div className="mb-10 max-w-3xl md:mb-12">
-            <h2 className="text-[clamp(1.65rem,3vw,2.55rem)] font-normal leading-[1.18] tracking-[-0.025em] text-[#E1E0CC]">
-              Flujos de estudio para creadores visuales.
-            </h2>
-            <p className="mt-1 text-[clamp(1.5rem,2.7vw,2.3rem)] font-light leading-[1.18] tracking-[-0.025em] text-gray-500">
-              Hecho para precisión real. Impulsado por arte.
-            </p>
-          </div>
+        <div ref={modulesRef} className="relative z-10 mx-auto max-w-[1260px]">
+          {/* Quiet editorial heading */}
+          <motion.div
+            initial={{ opacity: 0, y: 18 }}
+            animate={modulesInView ? { opacity: 1, y: 0 } : { opacity: 0, y: 18 }}
+            transition={{ duration: 0.72, ease: EXPO_OUT }}
+            className="mb-14 flex flex-col justify-between gap-6 md:mb-16 md:flex-row md:items-end"
+          >
+            <div className="max-w-2xl">
+              <p className="mb-3 text-[11px] font-normal tracking-[0.1em] text-gray-500 uppercase">
+                Flujos del estudio
+              </p>
+              <h2 className="text-[clamp(1.75rem,3.2vw,2.75rem)] font-normal leading-[1.12] tracking-[-0.025em] text-[#E1E0CC]">
+                Cuatro módulos.{" "}
+                <span className="font-accent-serif text-[1.08em] text-[#DEDBC8]">
+                  Un solo lienzo continuo.
+                </span>
+              </h2>
+            </div>
 
-          <div className="grid grid-cols-1 border border-white/[0.06] md:grid-cols-2 lg:grid-cols-4">
-            {/* Card 1: Full-bleed editorial media card */}
             <Link
               href="/studio"
-              className="noise-overlay group relative flex min-h-[420px] flex-col justify-end overflow-hidden bg-[#181716] lg:min-h-[470px]"
+              className="studio-press group inline-flex w-fit items-center gap-2.5 text-[12.5px] font-normal text-[#DEDBC8]/85 transition-colors hover:text-[#E1E0CC]"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/home/feature-canvas.jpg"
-                alt="Retrato editorial cálido en estudio"
-                className="absolute inset-0 h-full w-full object-cover object-center transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04]"
-              />
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
-              <div className="relative z-10 flex items-center justify-between p-6">
-                <span className="text-[18px] font-normal tracking-[-0.01em] text-[#E1E0CC]">
-                  Tu lienzo creativo.
-                </span>
-                <ArrowRight className="h-4 w-4 -rotate-45 text-[#E1E0CC] opacity-0 transition-all duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100" />
-              </div>
+              <span>Entrar al estudio</span>
+              <ArrowRight className="h-3.5 w-3.5 transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-0.5" />
             </Link>
+          </motion.div>
 
-            {/* Cards 2–4: Structured #212121 feature modules */}
-            {MODULE_CARDS.map((card) => (
-              <div
-                key={card.id}
-                id={card.id}
-                className="group flex min-h-[420px] flex-col justify-between border-t border-white/[0.06] bg-[#212121] p-6 transition-colors duration-300 hover:bg-[#252525] md:border-l md:border-t-0 lg:min-h-[470px] lg:border-l"
+          {/* Hairline editorial index strip — no boxed cards, no bullet lists */}
+          <div className="border-t border-[#E1E0CC]/[0.14]">
+            {MODULE_ROWS.map((row, idx) => (
+              <motion.div
+                key={row.id}
+                id={row.id}
+                initial={{ opacity: 0, y: 16 }}
+                animate={modulesInView ? { opacity: 1, y: 0 } : { opacity: 0, y: 16 }}
+                transition={{
+                  duration: 0.68,
+                  delay: 0.08 + idx * 0.06,
+                  ease: EXPO_OUT,
+                }}
+                className="border-b border-[#E1E0CC]/[0.14]"
               >
-                <div>
-                  {/* Micro fine-art thumbnail */}
-                  <div className="mb-5 h-12 w-12 overflow-hidden rounded-[2px] border border-white/[0.08] bg-black">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={card.thumb}
-                      alt={card.thumbAlt}
-                      className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-110"
-                    />
-                  </div>
+                <Link
+                  href="/studio"
+                  className="group grid grid-cols-[2.25rem_1fr_auto] items-center gap-4 py-7 transition-colors duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:bg-[#E1E0CC]/[0.025] md:grid-cols-[3.5rem_18rem_1fr_auto] md:gap-8 md:px-2 md:py-9"
+                >
+                  <span className="font-mono text-[11px] tabular-nums tracking-[0.04em] text-gray-500 transition-colors duration-300 group-hover:text-[#DEDBC8]">
+                    {row.index}
+                  </span>
 
-                  {/* Title + index */}
-                  <div className="flex items-baseline justify-between gap-2">
-                    <h3 className="text-[18px] font-normal tracking-[-0.015em] text-[#E1E0CC]">
-                      {card.title}
-                    </h3>
-                    <span className="font-mono text-[11px] tabular-nums text-gray-500">
-                      {card.index}
-                    </span>
-                  </div>
-                </div>
+                  <h3 className="text-[clamp(1.25rem,2vw,1.65rem)] font-normal tracking-[-0.02em] text-[#E1E0CC] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-1">
+                    {row.title}
+                  </h3>
 
-                {/* Check list + bottom action */}
-                <div className="mt-16 space-y-6">
-                  <ul className="space-y-3">
-                    {card.features.map((feat) => (
-                      <li
-                        key={feat}
-                        className="flex items-start gap-2.5 text-[12.5px] font-light leading-snug text-gray-400"
-                      >
-                        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#DEDBC8]/70" />
-                        <span>{feat}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  <p className="col-span-2 col-start-2 text-[13px] font-light leading-relaxed text-[#DEDBC8]/60 transition-colors duration-300 group-hover:text-[#DEDBC8]/85 md:col-span-1 md:col-start-auto md:text-[13.5px]">
+                    {row.summary}
+                  </p>
 
-                  <Link
-                    href="/studio"
-                    className="studio-press inline-flex items-center gap-2 text-[12.5px] font-normal text-[#E1E0CC] transition-colors hover:text-[#DEDBC8]"
-                  >
-                    <span>Abrir módulo</span>
-                    <ArrowRight className="h-3.5 w-3.5 -rotate-45 text-gray-400 transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#E1E0CC]" />
-                  </Link>
-                </div>
-              </div>
+                  <span className="col-start-3 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] font-normal text-[#DEDBC8]/70 transition-colors duration-300 group-hover:text-[#E1E0CC] md:col-start-auto md:row-start-auto">
+                    <span>Abrir</span>
+                    <ArrowRight className="h-3.5 w-3.5 -rotate-45 transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                  </span>
+                </Link>
+              </motion.div>
             ))}
           </div>
 
           {/* Minimal footer bar */}
-          <footer className="mt-14 flex flex-col items-start justify-between gap-4 border-t border-white/[0.08] pt-6 text-[11px] text-gray-500 sm:flex-row sm:items-center">
+          <footer className="mt-16 flex flex-col items-start justify-between gap-4 text-[11px] text-gray-500 sm:flex-row sm:items-center">
             <div className="flex items-center gap-3">
               <span className="font-bold tracking-[-0.01em] text-[#E1E0CC]">
                 Rivas Studio AI
