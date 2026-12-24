@@ -45,7 +45,7 @@ export function WordsPullUp({
           >
             {word}
             {i === words.length - 1 && superscriptSuffix ? (
-              <sup className="ml-[0.02em] align-super font-light text-[0.34em] leading-none text-[#E1E0CC]">
+              <sup className="ml-[0.04em] align-super font-normal text-[0.34em] leading-none text-[#fc5f2b]">
                 {superscriptSuffix}
               </sup>
             ) : null}
@@ -88,7 +88,7 @@ export function WordsPullUpMultiStyle({
       {tokens.map((tok, i) => (
         <span
           key={`${tok.word}-${i}`}
-          className="mr-[0.24em] inline-block overflow-hidden align-baseline pb-[0.08em]"
+          className="mr-[0.22em] inline-block overflow-hidden align-baseline pb-[0.08em]"
         >
           <motion.span
             initial={{ y: "108%", opacity: 0 }}
@@ -102,8 +102,8 @@ export function WordsPullUpMultiStyle({
             }}
             className={`inline-block ${
               tok.italic
-                ? "font-accent-serif text-[1.12em] font-normal tracking-[-0.01em]"
-                : "font-home font-bold tracking-[-0.03em]"
+                ? "font-accent-serif text-[1.08em] font-normal tracking-[-0.01em]"
+                : "font-sans font-normal tracking-[-0.025em]"
             }`}
           >
             {tok.word}

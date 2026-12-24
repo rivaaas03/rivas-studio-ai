@@ -40,15 +40,15 @@ export function ExportModal({
         role="dialog"
         aria-modal="true"
         aria-label="Exportar fotografía"
-        className="w-full max-w-sm rounded-[2px] border border-[#26262a] bg-[#141417] shadow-2xl"
+        className="w-full max-w-sm rounded-[15px] border border-white/[0.08] bg-[#18181b] shadow-[0_2px_2px_rgba(0,0,0,0.05)]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-[#1f1f23] px-3.5 py-2.5">
+        <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
           <div>
-            <h2 className="text-[11.5px] font-semibold tracking-[0.04em] text-[#efece6] uppercase">
+            <h2 className="text-[14px] font-medium tracking-[-0.015em] text-[#f4f4f5]">
               Exportar fotografía
             </h2>
-            <p className="font-mono text-[10px] tabular-nums text-[#7c7c85]">
+            <p className="font-mono text-[11px] font-normal tracking-[-0.006em] tabular-nums text-[#71717a]">
               {photo.name} · {photo.width}×{photo.height} px
             </p>
           </div>
@@ -56,27 +56,27 @@ export function ExportModal({
             type="button"
             onClick={onClose}
             aria-label="Cerrar diálogo de exportación"
-            className="flex h-6 w-6 items-center justify-center rounded-[2px] text-[#7c7c85] hover:bg-[#222227] hover:text-[#efece6]"
+            className="flex h-7 w-7 items-center justify-center rounded-[7.5px] text-[#71717a] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
           >
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
 
-        <div className="space-y-3.5 p-3.5">
+        <div className="space-y-4 p-4">
           <div>
-            <span className="mb-1.5 block text-[10px] font-medium tracking-[0.06em] text-[#8e8e96] uppercase">
+            <span className="mb-2 block text-[11.5px] font-normal tracking-[-0.005em] text-[#a1a1aa]">
               Formato
             </span>
-            <div className="grid grid-cols-3 gap-1">
+            <div className="grid grid-cols-3 gap-1.5">
               {FORMAT_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
                   onClick={() => setFormat(opt.value)}
-                  className={`rounded-[2px] border px-2 py-1.5 font-mono text-[10.5px] font-medium transition-colors ${
+                  className={`rounded-[7.5px] border px-2 py-2 font-mono text-[11px] font-normal tracking-[-0.006em] transition-colors ${
                     format === opt.value
-                      ? "border-[#c6a87c] bg-[#c6a87c]/12 text-[#d6be99]"
-                      : "border-[#26262a] bg-[#18181b] text-[#a6a6ae] hover:border-[#3c3c44] hover:text-[#efece6]"
+                      ? "border-[#fc5f2b]/70 bg-[#fc5f2b]/14 text-[#f4f4f5]"
+                      : "border-white/[0.08] bg-[#111113] text-[#a1a1aa] hover:border-white/[0.2] hover:text-[#f4f4f5]"
                   }`}
                 >
                   {opt.label.split(" ")[0]}
@@ -99,11 +99,11 @@ export function ExportModal({
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-1.5 border-t border-[#1f1f23] px-3.5 py-2.5">
+        <div className="flex items-center justify-end gap-2 border-t border-white/[0.08] px-4 py-3">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-[2px] border border-[#26262a] bg-[#18181b] px-2.5 py-1 text-[10.5px] font-medium text-[#a6a6ae] hover:bg-[#222227] hover:text-[#efece6]"
+            className="rounded-full border border-white/[0.08] bg-transparent px-3.5 py-1.5 text-[12px] font-normal text-[#a1a1aa] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
           >
             Cancelar
           </button>
@@ -111,7 +111,7 @@ export function ExportModal({
             type="button"
             disabled={exporting}
             onClick={() => onConfirm(format, quality / 100)}
-            className="flex items-center gap-1.5 rounded-[2px] bg-[#c6a87c] px-3 py-1 text-[10.5px] font-semibold text-[#0b0b0d] transition-colors hover:bg-[#d6be99] disabled:opacity-50"
+            className="flex items-center gap-1.5 rounded-full bg-[#fc5f2b] px-4 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#ff7142] disabled:opacity-50"
           >
             <Download className="h-3 w-3" />
             {exporting ? "Renderizando…" : "Descargar"}

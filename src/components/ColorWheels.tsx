@@ -165,18 +165,18 @@ function ColorWheelControl({
           type="button"
           onDoubleClick={onReset}
           title={`Doble clic para restablecer ${label}`}
-          className={`text-[9.5px] font-medium tracking-[0.06em] uppercase transition-colors ${
-            isDirty ? "text-[#efece6]" : "text-[#8e8b84]"
+          className={`text-[11px] font-normal tracking-[-0.005em] transition-colors ${
+            isDirty ? "text-[#f4f4f5]" : "text-[#a1a1aa]"
           }`}
         >
           {label}
         </button>
         <span
-          className={`font-mono text-[9px] tabular-nums ${
-            mag > 0.004 ? "text-[#c6a87c]" : "text-[#55555f]"
+          className={`font-mono text-[11px] font-normal tracking-[-0.006em] tabular-nums ${
+            mag > 0.004 ? "text-[#fc5f2b]" : "text-[#52525b]"
           }`}
         >
-          {Math.round(mag * 100)}%
+          {Math.round(mag * 100)}
         </span>
       </div>
 
@@ -215,7 +215,7 @@ function ColorWheelControl({
             onReset();
           }
         }}
-        className="relative aspect-square w-full max-w-[86px] touch-none cursor-crosshair rounded-full border border-[#2a2a30] bg-[#141416] outline-none transition-colors hover:border-[#3d3d45] focus-visible:border-[#c6a87c]"
+        className="relative aspect-square w-full max-w-[86px] touch-none cursor-crosshair rounded-full border border-white/[0.1] bg-[#18181b] outline-none transition-colors hover:border-white/[0.2] focus-visible:border-[#fc5f2b]"
       >
         <canvas
           ref={canvasRef}
@@ -233,14 +233,14 @@ function ColorWheelControl({
             cy={50}
             r={23}
             fill="none"
-            stroke="rgba(239,236,230,0.08)"
+            stroke="rgba(255,255,255,0.08)"
             strokeWidth={0.75}
           />
           {/* Crosshair ticks */}
-          <line x1={50} y1={6} x2={50} y2={94} stroke="rgba(239,236,230,0.08)" strokeWidth={0.7} />
-          <line x1={6} y1={50} x2={94} y2={50} stroke="rgba(239,236,230,0.08)" strokeWidth={0.7} />
+          <line x1={50} y1={6} x2={50} y2={94} stroke="rgba(255,255,255,0.08)" strokeWidth={0.7} />
+          <line x1={6} y1={50} x2={94} y2={50} stroke="rgba(255,255,255,0.08)" strokeWidth={0.7} />
           {/* Center anchor dot */}
-          <circle cx={50} cy={50} r={1.2} fill="rgba(239,236,230,0.35)" />
+          <circle cx={50} cy={50} r={1.2} fill="rgba(255,255,255,0.32)" />
 
           {/* Vector line from center to puck */}
           {mag > 0.01 && (
@@ -249,7 +249,7 @@ function ColorWheelControl({
               y1={50}
               x2={puckX}
               y2={puckY}
-              stroke="rgba(239,236,230,0.55)"
+              stroke="rgba(255,255,255,0.55)"
               strokeWidth={0.9}
             />
           )}
@@ -259,8 +259,8 @@ function ColorWheelControl({
             cx={puckX}
             cy={puckY}
             r={dragging ? 4.4 : 3.8}
-            fill={dragging ? puckColor : "#0d0d0f"}
-            stroke={isDirty ? puckColor : "rgba(239,236,230,0.75)"}
+            fill={dragging ? puckColor : "#111113"}
+            stroke={isDirty ? puckColor : "rgba(255,255,255,0.75)"}
             strokeWidth={1.4}
           />
         </svg>
@@ -268,34 +268,34 @@ function ColorWheelControl({
 
       {/* Fine Luminance / Gain Hairline Slider */}
       <div className="mt-2 w-full px-0.5">
-        <div className="mb-0.5 flex items-center justify-between text-[9px]">
+        <div className="mb-0.5 flex items-center justify-between">
           <span
             onDoubleClick={() => onChange({ ...value, luminance: 0 })}
             title="Doble clic para restablecer luminancia"
-            className="cursor-default uppercase tracking-[0.05em] text-[#787882]"
+            className="cursor-default text-[10.5px] tracking-[-0.005em] text-[#71717a]"
           >
             Lum
           </span>
           <span
-            className={`font-mono tabular-nums ${
-              Math.abs(value.luminance) > 0.1 ? "text-[#c6a87c]" : "text-[#6c6c75]"
+            className={`font-mono text-[11px] font-normal tracking-[-0.006em] tabular-nums ${
+              Math.abs(value.luminance) > 0.1 ? "text-[#fc5f2b]" : "text-[#52525b]"
             }`}
           >
             {formatSigned(value.luminance, 0)}
           </span>
         </div>
         <div className="relative flex h-3.5 items-center">
-          <div className="pointer-events-none absolute inset-x-0 h-[2px] bg-[#26262a]" />
+          <div className="pointer-events-none absolute inset-x-0 h-[2px] rounded-full bg-[#27272a]" />
           <div
-            className="pointer-events-none absolute h-[2px]"
+            className="pointer-events-none absolute h-[2px] rounded-full"
             style={{
               left: `${lumFillLeft}%`,
               width: `${lumFillWidth}%`,
-              backgroundColor: Math.abs(value.luminance) > 0.1 ? "#c6a87c" : "#52525b",
+              backgroundColor: Math.abs(value.luminance) > 0.1 ? "#fc5f2b" : "#52525b",
             }}
           />
           <div
-            className="pointer-events-none absolute h-2 w-[1px] bg-[#4c4c54]"
+            className="pointer-events-none absolute h-2 w-[1px] bg-[#3f3f46]"
             style={{ left: "50%" }}
           />
           <input
@@ -344,12 +344,12 @@ export function ColorWheels({
       </div>
 
       {anyDirty && (
-        <div className="flex justify-end border-t border-[#1f1f23] pt-1.5">
+        <div className="flex justify-end border-t border-white/[0.08] pt-1.5">
           <button
             type="button"
             id="btn-reset-color-wheels"
             onClick={onResetAll}
-            className="inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 text-[9.5px] uppercase tracking-[0.06em] text-[#9b9b9f] transition-colors hover:text-[#c6a87c]"
+            className="inline-flex items-center gap-1 rounded-[7.5px] px-2 py-0.5 text-[10.5px] tracking-[-0.005em] text-[#a1a1aa] transition-colors hover:bg-white/[0.06] hover:text-[#fc5f2b]"
           >
             <RotateCcw className="h-2.5 w-2.5" />
             <span>Resetear ruedas</span>

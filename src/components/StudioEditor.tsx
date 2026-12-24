@@ -1338,9 +1338,9 @@ export function StudioEditor() {
 
   if (booting || !project) {
     return (
-      <div className="flex h-screen w-screen flex-col items-center justify-center gap-3 bg-[#0a0a0b] text-[#a6a299]">
-        <Loader2 className="h-5 w-5 animate-spin text-[#c6a87c]" />
-        <p className="font-mono text-[11px] tracking-[0.06em] uppercase">
+      <div className="flex h-screen w-screen flex-col items-center justify-center gap-3 bg-[#111113] text-[#a1a1aa]">
+        <Loader2 className="h-5 w-5 animate-spin text-[#fc5f2b]" />
+        <p className="font-mono text-[11px] font-normal tracking-[-0.006em] uppercase">
           Inicializando motor Rivas Studio AI…
         </p>
       </div>
@@ -1348,7 +1348,7 @@ export function StudioEditor() {
   }
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0a0a0b] text-[#efece6]">
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#111113] text-[#f4f4f5]">
       {/* Hidden shared import input for Filmstrip / Empty State */}
       <input
         ref={photoInputRef}

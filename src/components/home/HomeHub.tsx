@@ -14,7 +14,7 @@ const EXPO_OUT = [0.16, 1, 0.3, 1] as const;
 
 const NAV_ITEMS = [
   { label: "Sesiones", href: "#modulos" },
-  { label: "Retoque Piel", href: "#modulo-piel" },
+  { label: "Piel", href: "#modulo-piel" },
   { label: "IA por Zonas", href: "#modulo-zonas" },
   { label: "Capas", href: "#modulo-capas" },
   { label: "Ajustes", href: "/studio" },
@@ -36,8 +36,8 @@ const MODULE_ROWS = [
   {
     id: "modulo-color",
     index: "03",
-    title: "Color y Curvas",
-    summary: "Curvas RGB, rangos HSL con tono de piel, claridad y grano fílmico.",
+    title: "Color, Curvas y Ruedas",
+    summary: "Curvas RGB/Luma, ruedas 3-Way, rangos HSL, claridad y grano fílmico.",
   },
   {
     id: "modulo-capas",
@@ -52,66 +52,59 @@ export function HomeHub() {
   const modulesInView = useInView(modulesRef, { once: true, amount: "some" });
 
   return (
-    <div className="font-home min-h-screen w-full bg-[#000000] text-[#E1E0CC]">
+    <div className="min-h-screen w-full bg-[#0b0b0d] font-sans text-[#f4f4f5]">
       {/* =======================================================
-          SECTION 1: HERO (Full-screen rounded cinema frame)
+          SECTION 1: HERO (Floating pill nav + 15px matte frame)
           ======================================================= */}
-      <section className="flex min-h-[100svh] w-full bg-[#000000] p-4 md:p-6">
-        <div className="noise-overlay relative flex w-full flex-col justify-between overflow-hidden rounded-2xl bg-[#0d0c0a] md:rounded-[2rem]">
+      <section className="flex min-h-[100svh] w-full bg-[#0b0b0d] p-3 md:p-5">
+        <div className="noise-overlay relative flex w-full flex-col justify-between overflow-hidden rounded-[15px] border border-white/[0.08] bg-[#111113]">
           {/* Cinematic background with offline graceful fallback */}
           <div className="pointer-events-none absolute inset-0 overflow-hidden">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/home/hero-cinema.jpg"
-              alt="Estudio fotográfico editorial minimalista sobre nubes doradas"
+              alt="Estudio fotográfico editorial minimalista"
               className="animate-cinema-drift h-full w-full object-cover object-center"
             />
-            {/* Subtle atmospheric scrims matching reference depth & bottom legibility */}
-            <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-transparent to-black/88" />
+            <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/10 to-black/88" />
             <div className="absolute inset-0 bg-gradient-to-r from-black/45 via-transparent to-black/35" />
           </div>
 
-          {/* Hanging black pill navbar attached flush to top center */}
-          <div className="relative z-20 flex justify-center">
+          {/* Contained Floating Pill Navigation (#18181b, rounded-[15px]) */}
+          <div className="relative z-20 flex justify-center px-4 pt-5 md:pt-6">
             <nav
               aria-label="Navegación principal"
-              className="flex items-center gap-4 rounded-b-2xl bg-black px-5 py-3 shadow-[0_12px_30px_rgba(0,0,0,0.45)] sm:gap-7 md:gap-9 md:rounded-b-3xl md:px-10 md:py-3.5"
+              className="flex items-center gap-1 rounded-[15px] border border-white/[0.08] bg-[#18181b]/92 px-2 py-1.5 shadow-[0_2px_2px_rgba(0,0,0,0.05)] backdrop-blur-md sm:gap-2 sm:px-2.5"
             >
-              {NAV_ITEMS.map((item) =>
-                item.href.startsWith("/") ? (
-                  <Link
-                    key={item.label}
-                    href={item.href}
-                    className="studio-press whitespace-nowrap text-[11px] font-normal tracking-[0.02em] text-gray-300 transition-colors hover:text-[#E1E0CC] sm:text-[12px]"
-                  >
+              {NAV_ITEMS.map((item) => {
+                const cls =
+                  "studio-press whitespace-nowrap rounded-[7.5px] px-3 py-1.5 text-[12px] font-normal tracking-[-0.005em] text-[#a1a1aa] transition-colors hover:bg-white/[0.06] hover:text-[#f4f4f5] sm:text-[13px]";
+                return item.href.startsWith("/") ? (
+                  <Link key={item.label} href={item.href} className={cls}>
                     {item.label}
                   </Link>
                 ) : (
-                  <a
-                    key={item.label}
-                    href={item.href}
-                    className="studio-press whitespace-nowrap text-[11px] font-normal tracking-[0.02em] text-gray-300 transition-colors hover:text-[#E1E0CC] sm:text-[12px]"
-                  >
+                  <a key={item.label} href={item.href} className={cls}>
                     {item.label}
                   </a>
-                )
-              )}
+                );
+              })}
             </nav>
           </div>
 
-          {/* Bottom Hero Editorial Grid: Giant Rivas* left + Copy & Pill CTA right */}
+          {/* Bottom Hero Editorial Grid: Display Rivas* (Inter Tight 400) + Copy & Coral CTA */}
           <div className="relative z-20 flex flex-col justify-end gap-8 px-6 pb-8 pt-24 sm:px-10 md:flex-row md:items-end md:justify-between md:px-12 md:pb-12">
-            <h1 className="font-home text-[clamp(4.6rem,16vw,13.2rem)] font-bold leading-[0.82] tracking-[-0.045em] text-[#E1E0CC]">
+            <h1 className="type-display text-[clamp(4.4rem,15.5vw,12.5rem)] font-normal leading-[1.0] tracking-[-0.025em] text-[#f4f4f5]">
               <WordsPullUp text="Rivas" superscriptSuffix="*" />
             </h1>
 
             <motion.div
-              initial={{ opacity: 0, y: 20 }}
+              initial={{ opacity: 0, y: 18 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.85, delay: 0.25, ease: [0.16, 1, 0.3, 1] }}
-              className="flex max-w-sm flex-col items-start gap-5 md:mb-3 md:items-start"
+              transition={{ duration: 0.8, delay: 0.22, ease: EXPO_OUT }}
+              className="flex max-w-sm flex-col items-start gap-5 md:mb-4"
             >
-              <p className="text-[13px] font-light leading-relaxed text-[#d7d5c6]/85 md:text-[14px]">
+              <p className="text-[14px] font-normal leading-[1.45] tracking-[-0.005em] text-[#f4f4f5]/78 md:text-[15px]">
                 Tu estudio de retoque editorial y flujo inteligente. Piel, ropa, ojos y
                 fondo bajo control no destructivo en capas.
               </p>
@@ -119,11 +112,11 @@ export function HomeHub() {
               <Link
                 href="/studio"
                 id="btn-hero-enter-studio"
-                className="studio-press group inline-flex items-center gap-3.5 rounded-full bg-[#DEDBC8] py-1.5 pl-6 pr-1.5 text-[13px] font-bold tracking-[0.01em] text-black shadow-lg hover:bg-[#E1E0CC]"
+                className="studio-press group inline-flex items-center gap-3 rounded-full bg-[#fc5f2b] py-1.5 pl-5 pr-1.5 text-[13.5px] font-medium tracking-[-0.005em] text-white shadow-[0_2px_2px_rgba(0,0,0,0.05)] hover:bg-[#ff7142]"
               >
                 <span>Entrar al estudio</span>
-                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black text-[#E1E0CC] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-0.5">
-                  <ArrowRight className="h-4 w-4" />
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#111113] text-[#f4f4f5] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-0.5">
+                  <ArrowRight className="h-3.5 w-3.5" />
                 </span>
               </Link>
             </motion.div>
@@ -132,14 +125,14 @@ export function HomeHub() {
       </section>
 
       {/* =======================================================
-          SECTION 2: ABOUT / MANIFIESTO (#101010 centered card)
+          SECTION 2: MANIFIESTO (Flat #111113 card, rounded-[15px])
           ======================================================= */}
       <section
         id="manifiesto"
-        className="w-full bg-[#000000] px-4 py-16 md:px-6 md:py-24"
+        className="w-full bg-[#0b0b0d] px-3 py-14 md:px-5 md:py-20"
       >
-        <div className="mx-auto max-w-[1260px] bg-[#101010] px-6 py-20 text-center sm:px-12 md:px-20 md:py-28">
-          <p className="mb-8 text-[11px] font-normal tracking-[0.08em] text-gray-400">
+        <div className="mx-auto max-w-[1280px] rounded-[15px] border border-white/[0.08] bg-[#111113] px-6 py-20 text-center sm:px-12 md:px-20 md:py-28">
+          <p className="type-mono-meta mb-8 uppercase text-[#71717a]">
             Rivas Studio AI
           </p>
 
@@ -151,38 +144,37 @@ export function HomeHub() {
                 text: "Piel, color, luz y flujo inteligente en capas no destructivas.",
               },
             ]}
-            className="mx-auto max-w-4xl text-[clamp(2rem,4.9vw,4.1rem)] leading-[1.06] text-[#E1E0CC]"
+            className="mx-auto max-w-4xl text-[clamp(2rem,4.7vw,3.9rem)] font-normal leading-[1.0] tracking-[-0.025em] text-[#f4f4f5]"
           />
 
           <ScrollOpacityText
             text="Diseñado con la sobriedad técnica de un cuarto oscuro profesional y la inmediatez por lotes de una sesión moderna. Cada ajuste, máscara manual e iteración convive en tu stack de capas y se sincroniza en segundos con toda la colección."
-            className="mx-auto mt-10 max-w-2xl text-[13px] font-light leading-relaxed text-[#E1E0CC] md:text-[14.5px]"
+            className="mx-auto mt-10 max-w-2xl text-[14px] font-normal leading-[1.55] tracking-[-0.005em] text-[#f4f4f5] md:text-[15px]"
           />
         </div>
       </section>
 
       {/* =======================================================
-          SECTION 3: FLUJOS / MÓDULOS (Minimal editorial hairline strip on .bg-noise)
+          SECTION 3: MÓDULOS (Minimal hairline index strip)
           ======================================================= */}
       <section
         id="modulos"
-        className="bg-noise w-full overflow-hidden px-4 py-20 md:px-6 md:py-28"
+        className="bg-noise w-full overflow-hidden px-3 py-20 md:px-5 md:py-24"
       >
-        <div ref={modulesRef} className="relative z-10 mx-auto max-w-[1260px]">
-          {/* Quiet editorial heading */}
+        <div ref={modulesRef} className="relative z-10 mx-auto max-w-[1280px]">
           <motion.div
-            initial={{ opacity: 0, y: 18 }}
-            animate={modulesInView ? { opacity: 1, y: 0 } : { opacity: 0, y: 18 }}
-            transition={{ duration: 0.72, ease: EXPO_OUT }}
-            className="mb-14 flex flex-col justify-between gap-6 md:mb-16 md:flex-row md:items-end"
+            initial={{ opacity: 0, y: 16 }}
+            animate={modulesInView ? { opacity: 1, y: 0 } : { opacity: 0, y: 16 }}
+            transition={{ duration: 0.7, ease: EXPO_OUT }}
+            className="mb-12 flex flex-col justify-between gap-6 md:mb-14 md:flex-row md:items-end"
           >
             <div className="max-w-2xl">
-              <p className="mb-3 text-[11px] font-normal tracking-[0.1em] text-gray-500 uppercase">
+              <p className="type-mono-meta mb-3 uppercase text-[#71717a]">
                 Flujos del estudio
               </p>
-              <h2 className="text-[clamp(1.75rem,3.2vw,2.75rem)] font-normal leading-[1.12] tracking-[-0.025em] text-[#E1E0CC]">
+              <h2 className="type-display text-[clamp(1.85rem,3.4vw,2.9rem)] font-normal leading-[1.0] tracking-[-0.025em] text-[#f4f4f5]">
                 Cuatro módulos.{" "}
-                <span className="font-accent-serif text-[1.08em] text-[#DEDBC8]">
+                <span className="font-accent-serif text-[1.06em] text-[#d4d4d8]">
                   Un solo lienzo continuo.
                 </span>
               </h2>
@@ -190,67 +182,66 @@ export function HomeHub() {
 
             <Link
               href="/studio"
-              className="studio-press group inline-flex w-fit items-center gap-2.5 text-[12.5px] font-normal text-[#DEDBC8]/85 transition-colors hover:text-[#E1E0CC]"
+              className="studio-press group inline-flex w-fit items-center gap-2 rounded-full border border-white/[0.08] bg-[#18181b] px-4 py-2 text-[13px] font-normal tracking-[-0.005em] text-[#f4f4f5] shadow-[0_2px_2px_rgba(0,0,0,0.05)] hover:border-white/[0.18]"
             >
-              <span>Entrar al estudio</span>
+              <span>Abrir editor</span>
               <ArrowRight className="h-3.5 w-3.5 transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-0.5" />
             </Link>
           </motion.div>
 
-          {/* Hairline editorial index strip — no boxed cards, no bullet lists */}
-          <div className="border-t border-[#E1E0CC]/[0.14]">
+          {/* Hairline editorial index strip */}
+          <div className="border-t border-white/[0.08]">
             {MODULE_ROWS.map((row, idx) => (
               <motion.div
                 key={row.id}
                 id={row.id}
-                initial={{ opacity: 0, y: 16 }}
-                animate={modulesInView ? { opacity: 1, y: 0 } : { opacity: 0, y: 16 }}
+                initial={{ opacity: 0, y: 14 }}
+                animate={modulesInView ? { opacity: 1, y: 0 } : { opacity: 0, y: 14 }}
                 transition={{
-                  duration: 0.68,
-                  delay: 0.08 + idx * 0.06,
+                  duration: 0.64,
+                  delay: 0.06 + idx * 0.05,
                   ease: EXPO_OUT,
                 }}
-                className="border-b border-[#E1E0CC]/[0.14]"
+                className="border-b border-white/[0.08]"
               >
                 <Link
                   href="/studio"
-                  className="group grid grid-cols-[2.25rem_1fr_auto] items-center gap-4 py-7 transition-colors duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:bg-[#E1E0CC]/[0.025] md:grid-cols-[3.5rem_18rem_1fr_auto] md:gap-8 md:px-2 md:py-9"
+                  className="group grid grid-cols-[2.5rem_1fr_auto] items-center gap-4 py-6 transition-colors duration-200 hover:bg-white/[0.02] md:grid-cols-[3.5rem_19rem_1fr_auto] md:gap-8 md:px-2 md:py-8"
                 >
-                  <span className="font-mono text-[11px] tabular-nums tracking-[0.04em] text-gray-500 transition-colors duration-300 group-hover:text-[#DEDBC8]">
+                  <span className="type-mono-meta text-[#71717a] transition-colors duration-200 group-hover:text-[#fc5f2b]">
                     {row.index}
                   </span>
 
-                  <h3 className="text-[clamp(1.25rem,2vw,1.65rem)] font-normal tracking-[-0.02em] text-[#E1E0CC] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-1">
+                  <h3 className="text-[clamp(1.2rem,1.9vw,1.55rem)] font-normal leading-[1.1] tracking-[-0.02em] text-[#f4f4f5] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-1">
                     {row.title}
                   </h3>
 
-                  <p className="col-span-2 col-start-2 text-[13px] font-light leading-relaxed text-[#DEDBC8]/60 transition-colors duration-300 group-hover:text-[#DEDBC8]/85 md:col-span-1 md:col-start-auto md:text-[13.5px]">
+                  <p className="col-span-2 col-start-2 text-[13.5px] font-normal leading-[1.45] tracking-[-0.005em] text-[#a1a1aa] transition-colors duration-200 group-hover:text-[#d4d4d8] md:col-span-1 md:col-start-auto md:text-[14px]">
                     {row.summary}
                   </p>
 
-                  <span className="col-start-3 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] font-normal text-[#DEDBC8]/70 transition-colors duration-300 group-hover:text-[#E1E0CC] md:col-start-auto md:row-start-auto">
+                  <span className="col-start-3 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap rounded-[7.5px] px-2.5 py-1 text-[12.5px] font-normal tracking-[-0.005em] text-[#a1a1aa] transition-colors duration-200 group-hover:text-[#f4f4f5] md:col-start-auto md:row-start-auto">
                     <span>Abrir</span>
-                    <ArrowRight className="h-3.5 w-3.5 -rotate-45 transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                    <ArrowRight className="h-3.5 w-3.5 -rotate-45 transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#fc5f2b]" />
                   </span>
                 </Link>
               </motion.div>
             ))}
           </div>
 
-          {/* Minimal footer bar */}
-          <footer className="mt-16 flex flex-col items-start justify-between gap-4 text-[11px] text-gray-500 sm:flex-row sm:items-center">
-            <div className="flex items-center gap-3">
-              <span className="font-bold tracking-[-0.01em] text-[#E1E0CC]">
+          <footer className="mt-14 flex flex-col items-start justify-between gap-4 border-t border-white/[0.06] pt-6 text-[12px] text-[#71717a] sm:flex-row sm:items-center">
+            <div className="flex items-center gap-2.5">
+              <span className="font-medium tracking-[-0.01em] text-[#f4f4f5]">
                 Rivas Studio AI
               </span>
-              <span>·</span>
+              <span className="text-[#3f3f46]">·</span>
               <span>Revelado no destructivo &amp; IA por zonas</span>
             </div>
             <Link
               href="/studio"
-              className="text-gray-400 transition-colors hover:text-[#E1E0CC]"
+              className="type-mono-meta text-[#a1a1aa] transition-colors hover:text-[#fc5f2b]"
             >
-              Ir al editor (/studio) →
+              /studio →
             </Link>
           </footer>
         </div>

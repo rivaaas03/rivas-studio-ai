@@ -63,7 +63,7 @@ export function PrecisionSlider({
             }
           }}
           title="Doble clic para restablecer"
-          className="cursor-default text-[10.5px] font-normal tracking-[0.01em] text-[#a0a0a8] transition-colors group-hover:text-[#efece6]"
+          className="cursor-default text-[11.5px] font-normal tracking-[-0.005em] text-[#a1a1aa] transition-colors group-hover:text-[#f4f4f5]"
         >
           {label}
         </label>
@@ -77,14 +77,14 @@ export function PrecisionSlider({
               }}
               aria-label={`Restablecer ${label}`}
               title={`Restablecer ${label}`}
-              className="flex h-3.5 w-3.5 items-center justify-center rounded-[2px] text-[#6b6b73] opacity-0 transition-opacity hover:text-[#efece6] group-hover:opacity-100 focus-visible:opacity-100"
+              className="flex h-3.5 w-3.5 items-center justify-center rounded-[4px] text-[#71717a] opacity-0 transition-opacity hover:text-[#f4f4f5] group-hover:opacity-100 focus-visible:opacity-100"
             >
               <RotateCcw className="h-2.5 w-2.5" />
             </button>
           )}
           <span
-            className={`font-mono text-[10px] tabular-nums leading-none ${
-              isModified ? "text-[#c6a87c]" : "text-[#7c7c85]"
+            className={`font-mono text-[11px] font-normal leading-none tracking-[-0.006em] tabular-nums ${
+              isModified ? "text-[#fc5f2b]" : "text-[#71717a]"
             }`}
           >
             {formatted}
@@ -95,26 +95,26 @@ export function PrecisionSlider({
       <div className="relative flex h-3.5 items-center">
         {/* Track background */}
         <div
-          className="pointer-events-none absolute inset-x-0 h-[2px]"
+          className="pointer-events-none absolute inset-x-0 h-[2px] rounded-full"
           style={{
-            background: trackGradient ?? "#26262a",
+            background: trackGradient ?? "#27272a",
           }}
         />
         {/* Active range segment anchored from zero */}
         {!trackGradient && (
           <div
-            className="pointer-events-none absolute h-[2px] transition-colors"
+            className="pointer-events-none absolute h-[2px] rounded-full transition-colors"
             style={{
               left: `${fillLeft}%`,
               width: `${fillWidth}%`,
-              backgroundColor: isModified ? "#c6a87c" : "#52525b",
+              backgroundColor: isModified ? "#fc5f2b" : "#52525b",
             }}
           />
         )}
         {/* Bipolar center tick */}
         {bipolar && (
           <div
-            className="pointer-events-none absolute h-2 w-[1px] bg-[#45454d]"
+            className="pointer-events-none absolute h-2 w-[1px] bg-[#3f3f46]"
             style={{ left: `${zeroPct}%` }}
           />
         )}

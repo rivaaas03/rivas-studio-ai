@@ -18,18 +18,18 @@ export function ToastStack({ toasts }: ToastStackProps) {
           toast.tone === "success" ? (
             <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#3fa174]" />
           ) : toast.tone === "warning" ? (
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#c6a87c]" />
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#fc5f2b]" />
           ) : toast.tone === "error" ? (
-            <XCircle className="h-3.5 w-3.5 shrink-0 text-[#e06363]" />
+            <XCircle className="h-3.5 w-3.5 shrink-0 text-[#ef4444]" />
           ) : (
-            <Info className="h-3.5 w-3.5 shrink-0 text-[#a6a299]" />
+            <Info className="h-3.5 w-3.5 shrink-0 text-[#a1a1aa]" />
           );
 
         return (
           <div
             key={toast.id}
             role="status"
-            className="flex items-center gap-2 rounded-[2px] border border-[#2c2c32] bg-[#161619]/95 px-2.5 py-1.5 text-[10.5px] text-[#efece6] shadow-xl backdrop-blur-sm"
+            className="flex items-center gap-2 rounded-[15px] border border-white/[0.08] bg-[#18181b]/95 px-3.5 py-2 text-[12px] tracking-[-0.005em] text-[#f4f4f5] shadow-[0_2px_2px_rgba(0,0,0,0.05)] backdrop-blur-md"
           >
             {icon}
             <span>{toast.message}</span>

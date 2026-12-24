@@ -1,59 +1,54 @@
 @import "tailwindcss";
 
 @theme inline {
-  --color-obsidian: #0a0a0b;
-  --color-obsidian-deep: #050506;
-  --color-canvas: #0a0a0b;
-  --color-panel: #141416;
-  --color-surface: #1b1b1f;
-  --color-surface-hover: #222228;
-  --color-border-subtle: rgba(239, 236, 230, 0.14);
-  --color-border-strong: rgba(239, 236, 230, 0.3);
-  --color-bone: #efece6;
-  --color-cream: #e1e0cc;
+  --color-obsidian: #111113;
+  --color-obsidian-deep: #0b0b0d;
+  --color-carbon: #18181b;
+  --color-canvas: #111113;
+  --color-panel: #111113;
+  --color-surface: #18181b;
+  --color-surface-hover: #222226;
+  --color-border-subtle: rgba(255, 255, 255, 0.08);
+  --color-border-strong: #27272a;
+  --color-bone: #f4f4f5;
+  --color-cream: #e8e6de;
   --color-cream-soft: #dedbc8;
-  --color-ink: #efece6;
-  --color-ink-muted: #a6a299;
-  --color-ink-dim: #8e8b84;
-  --color-accent: #c6a87c;
-  --color-accent-hover: #d6be99;
+  --color-ink: #f4f4f5;
+  --color-ink-muted: #a1a1aa;
+  --color-ink-dim: #71717a;
+  --color-accent: #fc5f2b;
+  --color-accent-hover: #ff7142;
   --color-emerald-studio: #3fa174;
-  --color-mask: #e03e3e;
+  --color-mask: #fc5f2b;
 
-  --font-sans: var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: var(--font-inter-tight), "Inter Tight", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, monospace;
-  --font-almarai: var(--font-almarai), "Almarai", "Inter", sans-serif;
+  --font-home: var(--font-inter-tight), "Inter Tight", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-instrument: var(--font-instrument-serif), "Instrument Serif", Georgia, serif;
 }
 
 :root {
   color-scheme: dark;
-  /* Core Surfaces — Home (#000000 / #101010 / #212121) & Studio (Obsidian / Bone / Champagne) */
-  --obsidian: #0a0a0b;
-  --obsidian-deep: #050506;
-  --obsidian-elevated: #141416;
-  --obsidian-line: rgba(239, 236, 230, 0.14);
-  --obsidian-line-strong: rgba(239, 236, 230, 0.3);
+  /* Carbon Black & Sunrise Coral precision system */
+  --carbon: #18181b;
+  --carbon-deep: #111113;
+  --hairline: rgba(255, 255, 255, 0.08);
+  --hairline-strong: #27272a;
 
-  --bone: #efece6;
-  --cream: #e1e0cc;
+  --bone: #f4f4f5;
+  --cream: #e8e6de;
   --cream-soft: #dedbc8;
-  --ink-on-dark: #efece6;
-  --ink-on-dark-muted: #a6a299;
-  --ink-on-dark-dim: #8e8b84;
+  --ink-on-dark: #f4f4f5;
+  --ink-on-dark-muted: #a1a1aa;
+  --ink-on-dark-dim: #71717a;
 
-  --champagne: #c6a87c;
-  --champagne-bright: #d6be99;
-  --champagne-tint: rgba(198, 168, 124, 0.14);
-  --champagne-border: rgba(198, 168, 124, 0.45);
+  --coral: #fc5f2b;
+  --coral-hover: #ff7142;
+  --coral-tint: rgba(252, 95, 43, 0.14);
+  --coral-border: rgba(252, 95, 43, 0.55);
 
   --emerald: #3fa174;
-  --c1-canvas: #0a0a0b;
-  --c1-panel: #141416;
-  --c1-surface: #1b1b1f;
-  --c1-border: rgba(239, 236, 230, 0.14);
-  --c1-accent: #c6a87c;
-  --c1-mask: #e03e3e;
+  --shadow-micro: 0 2px 2px rgba(0, 0, 0, 0.05);
 
   --ease-expo-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -68,18 +63,19 @@
 
 html,
 body {
-  background-color: #000000;
-  color: #e1e0cc;
+  background-color: #0b0b0d;
+  color: #f4f4f5;
   font-family: var(--font-sans);
+  letter-spacing: -0.005em;
 }
 
 ::selection {
-  background: #dedbc8;
-  color: #000000;
+  background: #fc5f2b;
+  color: #ffffff;
 }
 
 :focus-visible {
-  outline: 2px solid var(--champagne);
+  outline: 1.5px solid var(--coral);
   outline-offset: 2px;
 }
 
@@ -88,8 +84,25 @@ body {
   font-feature-settings: "tnum" 1;
 }
 
+/* Precision typographic utilities (Inter Tight + JetBrains Mono) */
+.type-display {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  letter-spacing: -0.025em;
+  line-height: 1.0;
+}
+
+.type-mono-meta {
+  font-family: var(--font-mono);
+  font-weight: 400;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  letter-spacing: -0.006em;
+}
+
 .font-home {
-  font-family: var(--font-almarai);
+  font-family: var(--font-sans);
 }
 
 .font-accent-serif {
@@ -98,7 +111,7 @@ body {
   font-weight: 400;
 }
 
-/* Required noise utilities for Home Hub */
+/* Subtle film texture overlays for Home Hub */
 .noise-overlay {
   position: relative;
 }
@@ -108,7 +121,7 @@ body {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  opacity: 0.085;
+  opacity: 0.065;
   mix-blend-mode: overlay;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   background-repeat: repeat;
@@ -117,7 +130,7 @@ body {
 
 .bg-noise {
   position: relative;
-  background-color: #000000;
+  background-color: #0b0b0d;
 }
 
 .bg-noise::before {
@@ -125,7 +138,7 @@ body {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  opacity: 0.095;
+  opacity: 0.065;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n2'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n2)'/%3E%3C/svg%3E");
   background-repeat: repeat;
   background-size: 200px 200px;
@@ -157,13 +170,13 @@ body {
     color var(--t-fast) var(--ease-out);
 }
 .studio-press:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.975);
 }
 
 /* Ultra-thin matte desktop scrollbars */
 .c1-scroll {
   scrollbar-width: thin;
-  scrollbar-color: rgba(239, 236, 230, 0.1) transparent;
+  scrollbar-color: rgba(255, 255, 255, 0.1) transparent;
 }
 .c1-scroll::-webkit-scrollbar {
   width: 3px;
@@ -173,14 +186,14 @@ body {
   background: transparent;
 }
 .c1-scroll::-webkit-scrollbar-thumb {
-  background: rgba(239, 236, 230, 0.12);
-  border-radius: 0;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 9999px;
 }
 .c1-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(198, 168, 124, 0.48);
+  background: rgba(252, 95, 43, 0.52);
 }
 
-/* Desktop Pro precision range input (hairline notch thumb) */
+/* Precision hairline range input (2px track, minimal notch thumb) */
 input[type="range"].c1-range {
   -webkit-appearance: none;
   appearance: none;
@@ -196,7 +209,7 @@ input[type="range"].c1-range:focus {
 
 input[type="range"].c1-range::-webkit-slider-runnable-track {
   height: 2px;
-  border-radius: 0;
+  border-radius: 9999px;
   background: transparent;
 }
 
@@ -206,22 +219,22 @@ input[type="range"].c1-range::-webkit-slider-thumb {
   width: 5px;
   height: 10px;
   border-radius: 1px;
-  background: #d8d5ce;
-  border: 1px solid #0b0b0d;
-  box-shadow: 0 0 0 1px rgba(239, 236, 230, 0.22);
+  background: #e4e4e7;
+  border: 1px solid #111113;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16);
   margin-top: -4px;
   transition: background-color var(--t-fast) var(--ease-out), transform var(--t-press) var(--ease-out);
 }
 
 input[type="range"].c1-range:hover::-webkit-slider-thumb,
 input[type="range"].c1-range:focus-visible::-webkit-slider-thumb {
-  background: var(--champagne);
+  background: var(--coral);
   transform: scaleY(1.18);
 }
 
 input[type="range"].c1-range::-moz-range-track {
   height: 2px;
-  border-radius: 0;
+  border-radius: 9999px;
   background: transparent;
 }
 
@@ -229,21 +242,21 @@ input[type="range"].c1-range::-moz-range-thumb {
   width: 5px;
   height: 10px;
   border-radius: 1px;
-  background: #d8d5ce;
-  border: 1px solid #0b0b0d;
-  box-shadow: 0 0 0 1px rgba(239, 236, 230, 0.22);
+  background: #e4e4e7;
+  border: 1px solid #111113;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16);
   transition: background-color var(--t-fast) var(--ease-out), transform var(--t-press) var(--ease-out);
 }
 
 input[type="range"].c1-range:hover::-moz-range-thumb,
 input[type="range"].c1-range:focus-visible::-moz-range-thumb {
-  background: var(--champagne);
+  background: var(--coral);
   transform: scaleY(1.18);
 }
 
 /* Flat matte neutral darkroom backdrop */
 .c1-backdrop-grid {
-  background-color: #0b0b0d;
+  background-color: #111113;
 }
 
 @media (prefers-reduced-motion: reduce) {

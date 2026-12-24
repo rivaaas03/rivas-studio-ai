@@ -91,22 +91,22 @@ export function LayerStackPanel({
   const selectedLayer = layers.find((l) => l.id === selectedLayerId) ?? null;
 
   return (
-    <aside className="flex h-full w-[252px] shrink-0 flex-col border-r border-[#1f1f23] bg-[#121214] select-none lg:w-[264px]">
+    <aside className="flex h-full w-[258px] shrink-0 flex-col border-r border-white/[0.08] bg-[#111113] select-none lg:w-[270px]">
       {/* Header */}
-      <div className="flex h-8 items-center justify-between border-b border-[#1f1f23] px-2.5">
+      <div className="flex h-9 items-center justify-between border-b border-white/[0.08] bg-[#18181b] px-3">
         <div className="flex items-center gap-1.5">
-          <Layers className="h-3 w-3 text-[#c6a87c]" />
-          <h2 className="text-[10px] font-semibold tracking-[0.08em] text-[#efece6] uppercase">
+          <Layers className="h-3 w-3 text-[#fc5f2b]" />
+          <h2 className="text-[11.5px] font-medium tracking-[0.01em] text-[#f4f4f5]">
             Capas
           </h2>
         </div>
-        <span className="font-mono text-[9.5px] tabular-nums text-[#6c6c75]">
+        <span className="font-mono text-[11px] font-normal tracking-[-0.006em] tabular-nums text-[#71717a]">
           {layers.length}
         </span>
       </div>
 
       {/* Add layer bar */}
-      <div className="border-b border-[#1f1f23] px-2 py-1.5">
+      <div className="border-b border-white/[0.08] px-2.5 py-2">
         <div className="grid grid-cols-5 gap-1">
           {CREATE_BUTTONS.map((type) => {
             const Icon = LAYER_ICONS[type];
@@ -119,9 +119,9 @@ export function LayerStackPanel({
                 disabled={!hasActivePhoto}
                 onClick={() => onAddLayer(type)}
                 title={`Nueva capa de ${meta.label}`}
-                className="flex flex-col items-center gap-0.5 rounded-[2px] border border-[#222227] bg-[#17171a] px-1 py-1 text-[8.5px] font-medium text-[#9a9aa2] transition-colors hover:border-[#38383f] hover:bg-[#1e1e23] hover:text-[#efece6] disabled:opacity-35"
+                className="flex flex-col items-center gap-0.5 rounded-[7.5px] border border-white/[0.08] bg-[#18181b] px-1 py-1.5 text-[9.5px] font-normal tracking-[-0.005em] text-[#a1a1aa] transition-colors hover:border-white/[0.2] hover:text-[#f4f4f5] disabled:opacity-35"
               >
-                <Icon className="h-2.5 w-2.5" />
+                <Icon className="h-3 w-3" />
                 <span className="truncate">{meta.shortLabel}</span>
               </button>
             );
@@ -130,11 +130,11 @@ export function LayerStackPanel({
       </div>
 
       {/* Active layer Blend & Opacity bar */}
-      <div className="space-y-1.5 border-b border-[#1f1f23] bg-[#101012] px-2.5 py-2">
+      <div className="space-y-2 border-b border-white/[0.08] bg-[#111113] px-3 py-2.5">
         <div className="flex items-center justify-between gap-2">
           <label
             htmlFor="layer-blend-select"
-            className="text-[9.5px] tracking-[0.06em] text-[#6d6d75] uppercase"
+            className="text-[11px] font-normal tracking-[-0.005em] text-[#71717a]"
           >
             Fusión
           </label>
@@ -147,10 +147,10 @@ export function LayerStackPanel({
               const nextMode = e.target.value as BlendMode;
               onUpdateLayer(selectedLayer.id, (l) => ({ ...l, blendMode: nextMode }));
             }}
-            className="h-5 w-32 rounded-[2px] border border-[#26262a] bg-[#18181b] px-1.5 text-[10px] font-medium text-[#efece6] outline-none transition-colors hover:border-[#3c3c44] focus:border-[#c6a87c] disabled:opacity-35"
+            className="h-6 w-32 rounded-[7.5px] border border-white/[0.08] bg-[#18181b] px-2 text-[11px] font-normal text-[#f4f4f5] outline-none transition-colors hover:border-white/[0.2] focus:border-[#fc5f2b] disabled:opacity-35"
           >
             {BLEND_MODES.map((m) => (
-              <option key={m.value} value={m.value} className="bg-[#18181b] text-[#efece6]">
+              <option key={m.value} value={m.value} className="bg-[#18181b] text-[#f4f4f5]">
                 {m.label}
               </option>
             ))}
@@ -176,11 +176,11 @@ export function LayerStackPanel({
       {/* Reorderable hairline layer rows */}
       <div className="c1-scroll flex-1 overflow-y-auto">
         {!hasActivePhoto ? (
-          <div className="px-3 py-8 text-center text-[10.5px] text-[#6c6c75]">
+          <div className="px-3 py-8 text-center text-[12px] text-[#71717a]">
             Sin fotografía activa.
           </div>
         ) : (
-          <div className="divide-y divide-[#1c1c20]">
+          <div className="divide-y divide-white/[0.06]">
             {displayLayers.map((layer, displayIdx) => {
               const Icon = LAYER_ICONS[layer.type];
               const meta = LAYER_TYPE_META[layer.type];
@@ -223,22 +223,21 @@ export function LayerStackPanel({
                     setDragOverId(null);
                   }}
                   onClick={() => onSelectLayer(layer.id)}
-                  className={`group relative border-l-2 px-2 py-1.5 transition-colors ${
+                  className={`group relative border-l-2 px-2.5 py-2 transition-colors ${
                     isSelected
-                      ? "border-l-[#c6a87c] bg-[#1a1a1d]"
-                      : "border-l-transparent bg-transparent hover:bg-[#161619]"
+                      ? "border-l-[#fc5f2b] bg-[#18181b]"
+                      : "border-l-transparent bg-transparent hover:bg-[#18181b]/55"
                   } ${!layer.visible ? "opacity-50" : ""} ${
-                    isDragTarget ? "ring-1 ring-inset ring-[#c6a87c]" : ""
+                    isDragTarget ? "ring-1 ring-inset ring-[#fc5f2b]" : ""
                   }`}
                 >
                   {isDragTarget && (
-                    <div className="pointer-events-none absolute -top-[1px] left-0 right-0 h-[2px] bg-[#c6a87c]" />
+                    <div className="pointer-events-none absolute -top-[1px] left-0 right-0 h-[2px] bg-[#fc5f2b]" />
                   )}
 
                   <div className="flex items-center gap-1.5">
-                    <GripVertical className="h-3 w-3 shrink-0 cursor-grab text-[#45454d] active:cursor-grabbing" />
+                    <GripVertical className="h-3 w-3 shrink-0 cursor-grab text-[#3f3f46] active:cursor-grabbing" />
 
-                    {/* Visibility eye toggle */}
                     <button
                       type="button"
                       onClick={(e) => {
@@ -247,24 +246,22 @@ export function LayerStackPanel({
                       }}
                       aria-label={layer.visible ? "Ocultar capa" : "Mostrar capa"}
                       title={layer.visible ? "Ocultar capa" : "Mostrar capa"}
-                      className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[2px] text-[#8e8e96] hover:bg-[#26262b] hover:text-[#efece6]"
+                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] text-[#a1a1aa] hover:bg-white/[0.08] hover:text-[#f4f4f5]"
                     >
                       {layer.visible ? (
                         <Eye className="h-3 w-3" />
                       ) : (
-                        <EyeOff className="h-3 w-3 text-[#55555f]" />
+                        <EyeOff className="h-3 w-3 text-[#52525b]" />
                       )}
                     </button>
 
-                    {/* Minimal type icon */}
                     <div
-                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[2px] border border-[#232327] bg-[#0d0d0f]"
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[7.5px] border border-white/[0.08] bg-[#111113]"
                       title={meta.description}
                     >
-                      <Icon className="h-2.5 w-2.5 text-[#c4c4cc]" />
+                      <Icon className="h-3 w-3 text-[#d4d4d8]" />
                     </div>
 
-                    {/* Name & subtitle */}
                     <div className="min-w-0 flex-1">
                       {renamingId === layer.id ? (
                         <input
@@ -288,7 +285,7 @@ export function LayerStackPanel({
                             }
                           }}
                           onClick={(e) => e.stopPropagation()}
-                          className="h-4 w-full rounded-[1px] bg-[#0b0b0d] px-1 text-[10.5px] font-medium text-[#efece6] outline-none ring-1 ring-[#c6a87c]"
+                          className="h-5 w-full rounded-[5px] bg-[#111113] px-1.5 text-[11.5px] font-medium text-[#f4f4f5] outline-none ring-1 ring-[#fc5f2b]"
                         />
                       ) : (
                         <p
@@ -298,21 +295,20 @@ export function LayerStackPanel({
                             setRenamingId(layer.id);
                           }}
                           title="Doble clic para renombrar"
-                          className={`truncate text-[10.5px] ${
-                            isSelected ? "font-medium text-[#efece6]" : "text-[#c8c8d0]"
+                          className={`truncate text-[11.5px] tracking-[-0.005em] ${
+                            isSelected ? "font-medium text-[#f4f4f5]" : "text-[#d4d4d8]"
                           }`}
                         >
                           {layer.name}
                         </p>
                       )}
-                      <div className="flex items-center gap-1 font-mono text-[9px] text-[#6d6d75]">
+                      <div className="flex items-center gap-1 font-mono text-[10.5px] font-normal tracking-[-0.006em] text-[#71717a]">
                         <span className="capitalize">{layer.blendMode}</span>
                         <span>·</span>
                         <span className="tabular-nums">{layer.opacity}%</span>
                       </div>
                     </div>
 
-                    {/* Mask thumbnail indicator */}
                     <button
                       type="button"
                       onClick={(e) => {
@@ -326,12 +322,12 @@ export function LayerStackPanel({
                             ? "Mostrar máscara en el lienzo"
                             : "Capa sin máscara recortada"
                       }
-                      className={`relative h-5 w-4 shrink-0 overflow-hidden rounded-[1px] border transition-colors ${
+                      className={`relative h-5 w-4 shrink-0 overflow-hidden rounded-[4px] border transition-colors ${
                         layer.mask.overlayVisible
-                          ? "border-[#e03e3e]"
+                          ? "border-[#fc5f2b]"
                           : layer.mask.enabled && hasMaskData
-                            ? "border-[#4b4b54]"
-                            : "border-[#232327] opacity-35"
+                            ? "border-white/[0.25]"
+                            : "border-white/[0.08] opacity-35"
                       }`}
                     >
                       {hasMaskData ? (
@@ -342,17 +338,17 @@ export function LayerStackPanel({
                           className="h-full w-full object-cover"
                         />
                       ) : (
-                        <span className="block h-full w-full bg-[#2a2a30]" />
+                        <span className="block h-full w-full bg-[#27272a]" />
                       )}
                       {layer.mask.overlayVisible && (
-                        <span className="absolute inset-0 bg-[#e03e3e]/45" />
+                        <span className="absolute inset-0 bg-[#fc5f2b]/45" />
                       )}
                     </button>
                   </div>
 
                   {/* Quick action row */}
                   <div
-                    className={`mt-1 flex items-center justify-between border-t border-[#232327] pt-1 ${
+                    className={`mt-1.5 items-center justify-between border-t border-white/[0.06] pt-1 ${
                       isSelected ? "flex" : "hidden group-hover:flex"
                     }`}
                   >
@@ -366,7 +362,7 @@ export function LayerStackPanel({
                         }}
                         aria-label="Subir capa"
                         title="Subir capa"
-                        className="flex h-4 w-4 items-center justify-center rounded-[2px] text-[#7c7c85] hover:bg-[#26262b] hover:text-[#efece6] disabled:opacity-25"
+                        className="flex h-5 w-5 items-center justify-center rounded-[5px] text-[#71717a] hover:bg-white/[0.08] hover:text-[#f4f4f5] disabled:opacity-25"
                       >
                         <ArrowUp className="h-2.5 w-2.5" />
                       </button>
@@ -379,7 +375,7 @@ export function LayerStackPanel({
                         }}
                         aria-label="Bajar capa"
                         title="Bajar capa"
-                        className="flex h-4 w-4 items-center justify-center rounded-[2px] text-[#7c7c85] hover:bg-[#26262b] hover:text-[#efece6] disabled:opacity-25"
+                        className="flex h-5 w-5 items-center justify-center rounded-[5px] text-[#71717a] hover:bg-white/[0.08] hover:text-[#f4f4f5] disabled:opacity-25"
                       >
                         <ArrowDown className="h-2.5 w-2.5" />
                       </button>
@@ -397,10 +393,10 @@ export function LayerStackPanel({
                             ? "Desactivar recorte de máscara"
                             : "Activar recorte de máscara"
                         }
-                        className={`ml-1 rounded-[2px] px-1 py-[1px] font-mono text-[8.5px] uppercase transition-colors ${
+                        className={`ml-1 rounded-[5px] px-1.5 py-[1px] font-mono text-[10px] tracking-[-0.006em] uppercase transition-colors ${
                           layer.mask.enabled && hasMaskData
-                            ? "bg-[#26262b] text-[#c8c8d0] hover:bg-[#323238]"
-                            : "text-[#5f5f68] hover:bg-[#222227]"
+                            ? "bg-white/[0.08] text-[#e4e4e7]"
+                            : "text-[#52525b] hover:bg-white/[0.06]"
                         }`}
                       >
                         {layer.mask.enabled && hasMaskData ? "Msk ON" : "Msk OFF"}
@@ -416,7 +412,7 @@ export function LayerStackPanel({
                         }}
                         aria-label="Duplicar capa"
                         title="Duplicar capa"
-                        className="flex h-4 w-4 items-center justify-center rounded-[2px] text-[#7c7c85] hover:bg-[#26262b] hover:text-[#efece6]"
+                        className="flex h-5 w-5 items-center justify-center rounded-[5px] text-[#71717a] hover:bg-white/[0.08] hover:text-[#f4f4f5]"
                       >
                         <Copy className="h-2.5 w-2.5" />
                       </button>
@@ -428,7 +424,7 @@ export function LayerStackPanel({
                         }}
                         aria-label="Eliminar capa"
                         title="Eliminar capa"
-                        className="flex h-4 w-4 items-center justify-center rounded-[2px] text-[#7c7c85] hover:bg-[#3a2020] hover:text-[#e57373]"
+                        className="flex h-5 w-5 items-center justify-center rounded-[5px] text-[#71717a] hover:bg-[#fc5f2b]/15 hover:text-[#fc5f2b]"
                       >
                         <Trash2 className="h-2.5 w-2.5" />
                       </button>
@@ -439,14 +435,14 @@ export function LayerStackPanel({
             })}
 
             {/* Locked Base Image Row */}
-            <div className="flex items-center gap-2 border-l-2 border-l-transparent bg-[#0f0f11] px-2.5 py-2 text-[#5f5f68]">
+            <div className="flex items-center gap-2 border-l-2 border-l-transparent bg-[#0e0e10] px-3 py-2 text-[#52525b]">
               <Lock className="h-2.5 w-2.5 shrink-0" />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[10px] font-medium text-[#787882]">
+                <p className="truncate text-[11px] font-normal text-[#71717a]">
                   Original (RAW)
                 </p>
               </div>
-              <span className="font-mono text-[8.5px] uppercase tracking-[0.06em] text-[#4c4c54]">
+              <span className="font-mono text-[10px] uppercase tracking-[-0.006em] text-[#52525b]">
                 Base
               </span>
             </div>
@@ -455,12 +451,14 @@ export function LayerStackPanel({
       </div>
 
       {/* Mask Edge Refinement & Brush Drawer */}
-      <div className="border-t border-[#1f1f23] bg-[#101012] p-2.5">
+      <div className="border-t border-white/[0.08] bg-[#111113] p-3">
         {selectedLayer && selectedLayer.mask.dataUrl && (
-          <div className="mb-2 space-y-1.5 border-b border-[#1f1f23] pb-2">
-            <div className="flex items-center justify-between text-[9px] font-semibold tracking-[0.07em] text-[#7c7c85] uppercase">
-              <span>Borde de máscara</span>
-              <span className="font-mono text-[#9a9aa2]">
+          <div className="mb-2.5 space-y-1.5 border-b border-white/[0.08] pb-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-medium tracking-[-0.005em] text-[#a1a1aa]">
+                Borde de máscara
+              </span>
+              <span className="font-mono text-[10px] tracking-[-0.006em] text-[#71717a]">
                 {selectedLayer.mask.source}
               </span>
             </div>
@@ -481,7 +479,7 @@ export function LayerStackPanel({
             />
             <PrecisionSlider
               id="mask-expand"
-              label="Expansión / Contracción"
+              label="Expansión"
               value={selectedLayer.mask.expand ?? 0}
               min={-100}
               max={100}
@@ -500,8 +498,8 @@ export function LayerStackPanel({
         )}
 
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-[9.5px] font-semibold tracking-[0.07em] text-[#a0a0a8] uppercase">
-            <Wand2 className="h-3 w-3 text-[#c6a87c]" />
+          <div className="flex items-center gap-1.5 text-[11.5px] font-medium tracking-[-0.005em] text-[#e4e4e7]">
+            <Wand2 className="h-3 w-3 text-[#fc5f2b]" />
             <span>Pincel</span>
           </div>
           <button
@@ -509,10 +507,10 @@ export function LayerStackPanel({
             id="btn-toggle-brush"
             disabled={!selectedLayer}
             onClick={() => onBrushChange((b) => ({ ...b, active: !b.active }))}
-            className={`rounded-[2px] border px-2 py-0.5 text-[9.5px] font-medium uppercase tracking-[0.05em] transition-colors disabled:opacity-35 ${
+            className={`rounded-[7.5px] border px-2.5 py-0.5 text-[11px] font-normal transition-colors disabled:opacity-35 ${
               brush.active
-                ? "border-[#c6a87c] bg-[#c6a87c]/12 text-[#d6be99]"
-                : "border-[#26262a] bg-[#18181b] text-[#9a9aa2] hover:text-[#efece6]"
+                ? "border-[#fc5f2b]/70 bg-[#fc5f2b]/14 text-[#fc5f2b]"
+                : "border-white/[0.08] bg-[#18181b] text-[#a1a1aa] hover:text-[#f4f4f5]"
             }`}
           >
             {brush.active ? "Activo" : "Editar"}
@@ -520,16 +518,15 @@ export function LayerStackPanel({
         </div>
 
         {brush.active && selectedLayer && (
-          <div className="mt-2 space-y-2">
-            {/* Paint / Erase + Undo / Redo */}
+          <div className="mt-2.5 space-y-2">
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => onBrushChange((b) => ({ ...b, mode: "paint" }))}
-                className={`flex flex-1 items-center justify-center gap-1 rounded-[2px] border py-1 text-[9.5px] font-medium transition-colors ${
+                className={`flex flex-1 items-center justify-center gap-1 rounded-[7.5px] border py-1 text-[11px] transition-colors ${
                   brush.mode === "paint"
-                    ? "border-[#c6a87c] bg-[#c6a87c]/12 text-[#d6be99]"
-                    : "border-[#26262a] bg-[#18181b] text-[#7c7c85]"
+                    ? "border-[#fc5f2b]/70 bg-[#fc5f2b]/14 text-[#f4f4f5]"
+                    : "border-white/[0.08] bg-[#18181b] text-[#71717a]"
                 }`}
               >
                 <Brush className="h-2.5 w-2.5" />
@@ -538,10 +535,10 @@ export function LayerStackPanel({
               <button
                 type="button"
                 onClick={() => onBrushChange((b) => ({ ...b, mode: "erase" }))}
-                className={`flex flex-1 items-center justify-center gap-1 rounded-[2px] border py-1 text-[9.5px] font-medium transition-colors ${
+                className={`flex flex-1 items-center justify-center gap-1 rounded-[7.5px] border py-1 text-[11px] transition-colors ${
                   brush.mode === "erase"
-                    ? "border-[#e03e3e] bg-[#e03e3e]/12 text-[#f3b6b6]"
-                    : "border-[#26262a] bg-[#18181b] text-[#7c7c85]"
+                    ? "border-[#fc5f2b]/70 bg-[#fc5f2b]/14 text-[#fc5f2b]"
+                    : "border-white/[0.08] bg-[#18181b] text-[#71717a]"
                 }`}
               >
                 <Eraser className="h-2.5 w-2.5" />
@@ -554,7 +551,7 @@ export function LayerStackPanel({
                 onClick={onUndoMask}
                 title="Deshacer trazo de máscara (Ctrl+Z)"
                 aria-label="Deshacer trazo de máscara"
-                className="flex h-6 w-6 items-center justify-center rounded-[2px] border border-[#26262a] bg-[#18181b] text-[#9a9aa2] hover:border-[#3c3c44] hover:text-[#efece6] disabled:opacity-30"
+                className="flex h-6 w-6 items-center justify-center rounded-[7.5px] border border-white/[0.08] bg-[#18181b] text-[#a1a1aa] hover:border-white/[0.2] hover:text-[#f4f4f5] disabled:opacity-30"
               >
                 <Undo2 className="h-2.5 w-2.5" />
               </button>
@@ -565,7 +562,7 @@ export function LayerStackPanel({
                 onClick={onRedoMask}
                 title="Rehacer trazo de máscara (Ctrl+Shift+Z)"
                 aria-label="Rehacer trazo de máscara"
-                className="flex h-6 w-6 items-center justify-center rounded-[2px] border border-[#26262a] bg-[#18181b] text-[#9a9aa2] hover:border-[#3c3c44] hover:text-[#efece6] disabled:opacity-30"
+                className="flex h-6 w-6 items-center justify-center rounded-[7.5px] border border-white/[0.08] bg-[#18181b] text-[#a1a1aa] hover:border-white/[0.2] hover:text-[#f4f4f5] disabled:opacity-30"
               >
                 <Redo2 className="h-2.5 w-2.5" />
               </button>
@@ -596,21 +593,21 @@ export function LayerStackPanel({
               <button
                 type="button"
                 onClick={() => onMaskAction(selectedLayer.id, "invert")}
-                className="rounded-[2px] border border-[#26262a] bg-[#18181b] py-1 text-[9.5px] text-[#a0a0a8] hover:bg-[#222227] hover:text-[#efece6]"
+                className="rounded-[7.5px] border border-white/[0.08] bg-[#18181b] py-1 text-[10.5px] text-[#a1a1aa] hover:border-white/[0.2] hover:text-[#f4f4f5]"
               >
                 Invertir
               </button>
               <button
                 type="button"
                 onClick={() => onMaskAction(selectedLayer.id, "fill-white")}
-                className="rounded-[2px] border border-[#26262a] bg-[#18181b] py-1 text-[9.5px] text-[#a0a0a8] hover:bg-[#222227] hover:text-[#efece6]"
+                className="rounded-[7.5px] border border-white/[0.08] bg-[#18181b] py-1 text-[10.5px] text-[#a1a1aa] hover:border-white/[0.2] hover:text-[#f4f4f5]"
               >
                 Todo
               </button>
               <button
                 type="button"
                 onClick={() => onMaskAction(selectedLayer.id, "fill-black")}
-                className="rounded-[2px] border border-[#26262a] bg-[#18181b] py-1 text-[9.5px] text-[#a0a0a8] hover:bg-[#222227] hover:text-[#efece6]"
+                className="rounded-[7.5px] border border-white/[0.08] bg-[#18181b] py-1 text-[10.5px] text-[#a1a1aa] hover:border-white/[0.2] hover:text-[#f4f4f5]"
               >
                 Limpiar
               </button>

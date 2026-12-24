@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import { Almarai, Instrument_Serif, Inter, JetBrains_Mono } from "next/font/google";
+import { Instrument_Serif, Inter_Tight, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 
-const almarai = Almarai({
-  variable: "--font-almarai",
-  subsets: ["arabic", "latin"],
-  weight: ["300", "400", "700", "800"],
+const interTight = Inter_Tight({
+  variable: "--font-inter-tight",
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
 });
 
 const instrumentSerif = Instrument_Serif({
@@ -15,16 +15,10 @@ const instrumentSerif = Instrument_Serif({
   style: ["italic"],
 });
 
-const inter = Inter({
-  variable: "--font-inter",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-});
-
 const jetbrainsMono = JetBrains_Mono({
   variable: "--font-jetbrains-mono",
   subsets: ["latin"],
-  weight: ["400", "500", "600"],
+  weight: ["400"],
 });
 
 export const metadata: Metadata = {
@@ -41,9 +35,9 @@ export default function RootLayout({
   return (
     <html
       lang="es"
-      className={`${almarai.variable} ${instrumentSerif.variable} ${inter.variable} ${jetbrainsMono.variable} dark scroll-smooth antialiased`}
+      className={`${interTight.variable} ${instrumentSerif.variable} ${jetbrainsMono.variable} dark scroll-smooth antialiased`}
     >
-      <body className="min-h-screen overflow-x-clip bg-[#000000] text-[#E1E0CC] selection:bg-[#DEDBC8] selection:text-[#000000]">
+      <body className="min-h-screen overflow-x-clip bg-[#0b0b0d] font-sans text-[#f4f4f5] selection:bg-[#fc5f2b] selection:text-white">
         {children}
       </body>
     </html>

@@ -74,10 +74,14 @@ export function Histogram({ data }: HistogramProps) {
   }, [data]);
 
   return (
-    <div className="border-b border-[#1f1f23] bg-[#0e0e10] px-3 py-2">
-      <div className="mb-1 flex items-center justify-between text-[9.5px] tracking-[0.08em] text-[#6d6d75] uppercase">
-        <span>Histograma RGB</span>
-        <span className="font-mono tabular-nums text-[#7e7e86]">Luma</span>
+    <div className="border-b border-white/[0.08] bg-[#111113] px-3 py-2">
+      <div className="mb-1 flex items-center justify-between">
+        <span className="font-mono text-[11px] font-normal tracking-[-0.006em] text-[#71717a] uppercase">
+          Histograma
+        </span>
+        <span className="font-mono text-[11px] font-normal tracking-[-0.006em] tabular-nums text-[#a1a1aa]">
+          RGB · Luma
+        </span>
       </div>
       <canvas
         ref={canvasRef}

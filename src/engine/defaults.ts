@@ -80,7 +80,7 @@ export const LAYER_TYPE_META: Record<
     label: "Color / Luz",
     shortLabel: "Color",
     description: "Ajustes globales o enmascarados de revelado, curvas y tono",
-    badgeColor: "#c6a87c",
+    badgeColor: "#fc5f2b",
   },
   skin: {
     label: "Piel",
