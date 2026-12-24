@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useRef } from "react";
+import React, { createContext, useContext } from "react";
 import { RotateCcw } from "lucide-react";
 import { formatSigned } from "@/lib/utils";
 
@@ -48,55 +48,26 @@ export function PrecisionSlider({
 }: PrecisionSliderProps) {
   const ctxNotify = useContext(StudioInteractionContext);
   const notifyDrag = onDragStateChange ?? ctxNotify;
-  const rafRef = useRef<number | null>(null);
-  const pendingRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (rafRef.current !== null) {
-        window.cancelAnimationFrame(rafRef.current);
-      }
-    };
-  }, []);
-
-  const scheduleChange = (next: number) => {
-    pendingRef.current = next;
-    if (rafRef.current !== null) {
-      window.cancelAnimationFrame(rafRef.current);
-    }
-    rafRef.current = window.requestAnimationFrame(() => {
-      rafRef.current = null;
-      const val = pendingRef.current;
-      pendingRef.current = null;
-      if (val !== null) onChange(val);
-    });
-  };
 
   const endDrag = (finalValue?: number) => {
-    if (rafRef.current !== null) {
-      window.cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-    const val = pendingRef.current ?? finalValue;
-    pendingRef.current = null;
-    if (val !== undefined) {
-      onChange(val);
-      onCommit?.(val);
+    if (finalValue !== undefined && Number.isFinite(finalValue)) {
+      onCommit?.(finalValue);
     }
     notifyDrag?.(false);
   };
 
+  const safeValue = Number.isFinite(value) ? value : defaultValue;
   const range = max - min || 1;
-  const pct = ((value - min) / range) * 100;
+  const pct = ((safeValue - min) / range) * 100;
   const zeroPct = ((0 - min) / range) * 100;
-  const isModified = Math.abs(value - defaultValue) > (step < 1 ? 0.005 : 0.05);
+  const isModified = Math.abs(safeValue - defaultValue) > (step < 1 ? 0.005 : 0.05);
 
   const fillLeft = bipolar ? Math.min(pct, zeroPct) : 0;
   const fillWidth = bipolar ? Math.abs(pct - zeroPct) : pct;
 
   const formatted = signed
-    ? formatSigned(value, decimals, suffix)
-    : `${value.toFixed(decimals)}${suffix}`;
+    ? formatSigned(safeValue, decimals, suffix)
+    : `${safeValue.toFixed(decimals)}${suffix}`;
 
   return (
     <div className={`group select-none ${disabled ? "pointer-events-none opacity-40" : ""}`}>
@@ -105,11 +76,6 @@ export function PrecisionSlider({
           htmlFor={id}
           onDoubleClick={() => {
             if (isModified) {
-              if (rafRef.current !== null) {
-                window.cancelAnimationFrame(rafRef.current);
-                rafRef.current = null;
-              }
-              pendingRef.current = null;
               onChange(defaultValue);
               onCommit?.(defaultValue);
             }
@@ -123,11 +89,6 @@ export function PrecisionSlider({
             <button
               type="button"
               onClick={() => {
-                if (rafRef.current !== null) {
-                  window.cancelAnimationFrame(rafRef.current);
-                  rafRef.current = null;
-                }
-                pendingRef.current = null;
                 onChange(defaultValue);
                 onCommit?.(defaultValue);
               }}
@@ -180,18 +141,19 @@ export function PrecisionSlider({
           min={min}
           max={max}
           step={step}
-          value={value}
+          value={safeValue}
           onPointerDown={() => notifyDrag?.(true)}
           onPointerUp={(e) => endDrag(parseFloat((e.target as HTMLInputElement).value))}
           onPointerCancel={() => endDrag()}
+          onLostPointerCapture={() => endDrag()}
           onTouchEnd={(e) => endDrag(parseFloat((e.target as HTMLInputElement).value))}
-          onChange={(e) => scheduleChange(parseFloat(e.target.value))}
-          onDoubleClick={() => {
-            if (rafRef.current !== null) {
-              window.cancelAnimationFrame(rafRef.current);
-              rafRef.current = null;
+          onChange={(e) => {
+            const next = parseFloat(e.target.value);
+            if (Number.isFinite(next)) {
+              onChange(next);
             }
-            pendingRef.current = null;
+          }}
+          onDoubleClick={() => {
             onChange(defaultValue);
             onCommit?.(defaultValue);
             notifyDrag?.(false);

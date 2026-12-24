@@ -1,5 +1,6 @@
-import { EditorLayer, StudioProject } from "@/types/editor";
+import { BlendMode, DevelopParams, EditorLayer, StudioProject } from "@/types/editor";
 import {
+  BLEND_MODE_COMPOSITE,
   DEFAULT_DETAIL,
   DEFAULT_DEVELOP,
   DEFAULT_EFFECTS,
@@ -7,9 +8,37 @@ import {
   cloneColorEditor,
   cloneColorWheels,
   cloneCurves,
+  createDefaultColorWheels,
 } from "./defaults";
 
 export const STORAGE_KEY = "rivas_studio_ai_project_v1";
+const COLOR_WHEELS_MIGRATION_KEY = "rivas_studio_ai_cw_neutral_v2";
+
+function finiteOr(val: unknown, fallback: number, min?: number, max?: number): number {
+  if (typeof val !== "number" || !Number.isFinite(val)) return fallback;
+  let next = val;
+  if (min !== undefined && next < min) next = min;
+  if (max !== undefined && next > max) next = max;
+  return next;
+}
+
+function sanitizeDevelop(raw?: Partial<DevelopParams>): DevelopParams {
+  return {
+    exposure: finiteOr(raw?.exposure, DEFAULT_DEVELOP.exposure, -4, 4),
+    contrast: finiteOr(raw?.contrast, DEFAULT_DEVELOP.contrast, -100, 100),
+    highlights: finiteOr(raw?.highlights, DEFAULT_DEVELOP.highlights, -100, 100),
+    shadows: finiteOr(raw?.shadows, DEFAULT_DEVELOP.shadows, -100, 100),
+    temperature: finiteOr(raw?.temperature, DEFAULT_DEVELOP.temperature, -100, 100),
+    saturation: finiteOr(raw?.saturation, DEFAULT_DEVELOP.saturation, -100, 100),
+  };
+}
+
+function sanitizeBlendMode(raw: unknown): BlendMode {
+  if (typeof raw === "string" && raw in BLEND_MODE_COMPOSITE) {
+    return raw as BlendMode;
+  }
+  return "normal";
+}
 
 export interface SaveResult {
   ok: boolean;
@@ -21,40 +50,42 @@ export interface SaveResult {
  * Ensures older rivas-studio-project/v1 sidecars load cleanly with
  * sensible defaults for Curves, Color Wheels, Color Editor, Detail, and Film Effects.
  */
-function normalizeLayer(raw: Partial<EditorLayer>): EditorLayer {
+function normalizeLayer(
+  raw: Partial<EditorLayer>,
+  forceNeutralColorWheels = false
+): EditorLayer {
   return {
     id: raw.id ?? "lyr_migrated",
     name: raw.name ?? "Capa",
     type: raw.type ?? "color",
-    visible: raw.visible ?? true,
-    opacity: typeof raw.opacity === "number" ? raw.opacity : 100,
-    blendMode: raw.blendMode ?? "normal",
-    develop: { ...DEFAULT_DEVELOP, ...(raw.develop ?? {}) },
+    visible: raw.visible !== false,
+    opacity: finiteOr(raw.opacity, 100, 0, 100),
+    blendMode: sanitizeBlendMode(raw.blendMode),
+    develop: sanitizeDevelop(raw.develop),
     curves: cloneCurves(raw.curves),
-    colorWheels: cloneColorWheels(raw.colorWheels),
+    colorWheels: forceNeutralColorWheels
+      ? createDefaultColorWheels()
+      : cloneColorWheels(raw.colorWheels),
     colorEditor: cloneColorEditor(raw.colorEditor),
-    detail: { ...DEFAULT_DETAIL, ...(raw.detail ?? {}) },
-    effects: { ...DEFAULT_EFFECTS, ...(raw.effects ?? {}) },
+    detail: {
+      clarity: finiteOr(raw.detail?.clarity, DEFAULT_DETAIL.clarity, -100, 100),
+      structure: finiteOr(raw.detail?.structure, DEFAULT_DETAIL.structure, -100, 100),
+    },
+    effects: {
+      vignetteAmount: finiteOr(raw.effects?.vignetteAmount, DEFAULT_EFFECTS.vignetteAmount, -100, 100),
+      vignetteFeather: finiteOr(raw.effects?.vignetteFeather, DEFAULT_EFFECTS.vignetteFeather, 0, 100),
+      vignetteMidpoint: finiteOr(raw.effects?.vignetteMidpoint, DEFAULT_EFFECTS.vignetteMidpoint, 0, 100),
+      grainAmount: finiteOr(raw.effects?.grainAmount, DEFAULT_EFFECTS.grainAmount, 0, 100),
+      grainSize: finiteOr(raw.effects?.grainSize, DEFAULT_EFFECTS.grainSize, 1, 100),
+    },
     zoneParams: {
       skin: {
         ...DEFAULT_ZONE_PARAMS.skin,
         ...(raw.zoneParams?.skin ?? {}),
-        blemishCleanup:
-          typeof raw.zoneParams?.skin?.blemishCleanup === "number"
-            ? raw.zoneParams.skin.blemishCleanup
-            : 0,
-        texturePreserve:
-          typeof raw.zoneParams?.skin?.texturePreserve === "number"
-            ? raw.zoneParams.skin.texturePreserve
-            : 75,
-        localTemp:
-          typeof raw.zoneParams?.skin?.localTemp === "number"
-            ? raw.zoneParams.skin.localTemp
-            : 0,
-        skinToneOpacity:
-          typeof raw.zoneParams?.skin?.skinToneOpacity === "number"
-            ? raw.zoneParams.skin.skinToneOpacity
-            : 100,
+        blemishCleanup: finiteOr(raw.zoneParams?.skin?.blemishCleanup, 0, 0, 100),
+        texturePreserve: finiteOr(raw.zoneParams?.skin?.texturePreserve, 75, 0, 100),
+        localTemp: finiteOr(raw.zoneParams?.skin?.localTemp, 0, -100, 100),
+        skinToneOpacity: finiteOr(raw.zoneParams?.skin?.skinToneOpacity, 100, 0, 100),
       },
       eyes: { ...DEFAULT_ZONE_PARAMS.eyes, ...(raw.zoneParams?.eyes ?? {}) },
       clothing: {
@@ -72,11 +103,11 @@ function normalizeLayer(raw: Partial<EditorLayer>): EditorLayer {
       dataUrl: raw.mask?.dataUrl ?? "",
       width: raw.mask?.width ?? 160,
       height: raw.mask?.height ?? 200,
-      feather: typeof raw.mask?.feather === "number" ? raw.mask.feather : 0,
-      expand: typeof raw.mask?.expand === "number" ? raw.mask.expand : 0,
+      feather: finiteOr(raw.mask?.feather, 0, 0, 100),
+      expand: finiteOr(raw.mask?.expand, 0, -100, 100),
       source: raw.mask?.source ?? "full",
       zone: raw.mask?.zone,
-      revision: typeof raw.mask?.revision === "number" ? raw.mask.revision : 1,
+      revision: finiteOr(raw.mask?.revision, 1, 1),
     },
     createdAt: raw.createdAt ?? new Date().toISOString(),
   };
@@ -120,13 +151,22 @@ export function loadProjectFromLocalStorage(): StudioProject | null {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    return parseProjectJson(raw);
+    const needsCwMigration = !window.localStorage.getItem(COLOR_WHEELS_MIGRATION_KEY);
+    const parsed = parseProjectJson(raw, needsCwMigration);
+    if (parsed && needsCwMigration) {
+      window.localStorage.setItem(COLOR_WHEELS_MIGRATION_KEY, "1");
+      saveProjectToLocalStorage(parsed);
+    }
+    return parsed;
   } catch {
     return null;
   }
 }
 
-export function parseProjectJson(raw: string): StudioProject | null {
+export function parseProjectJson(
+  raw: string,
+  forceNeutralColorWheels = false
+): StudioProject | null {
   try {
     const data = JSON.parse(raw) as Partial<StudioProject>;
     if (
@@ -147,7 +187,7 @@ export function parseProjectJson(raw: string): StudioProject | null {
       )
       .map((p) => ({
         ...p,
-        layers: p.layers.map((l) => normalizeLayer(l)),
+        layers: p.layers.map((l) => normalizeLayer(l, forceNeutralColorWheels)),
       }));
     return {
       schema: "rivas-studio-project/v1",

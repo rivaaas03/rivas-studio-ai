@@ -93,9 +93,7 @@ function ColorWheelControl({
     (next: ColorWheelValue) => {
       latestValueRef.current = next;
       pendingValueRef.current = next;
-      if (rafIdRef.current !== null) {
-        window.cancelAnimationFrame(rafIdRef.current);
-      }
+      if (rafIdRef.current !== null) return;
       rafIdRef.current = window.requestAnimationFrame(() => {
         rafIdRef.current = null;
         const val = pendingValueRef.current;

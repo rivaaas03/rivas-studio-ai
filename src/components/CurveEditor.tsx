@@ -192,9 +192,7 @@ export function CurveEditor({
       };
     }
     pendingPointsRef.current = next;
-    if (rafRef.current !== null) {
-      window.cancelAnimationFrame(rafRef.current);
-    }
+    if (rafRef.current !== null) return;
     rafRef.current = window.requestAnimationFrame(() => {
       rafRef.current = null;
       const pts = pendingPointsRef.current;

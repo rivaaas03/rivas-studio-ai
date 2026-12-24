@@ -181,58 +181,68 @@ export function CanvasViewport({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePhotoId, photoSrc, viewMode]);
 
-  // Coalesced rAF render pipeline for After canvas:
-  // - While dragging (`isInteracting`), renders a 1400px working proxy and skips heavy histogram/spinner churn
-  // - On pointerup / commit, renders full native resolution (`maxEdge: 0`) and refreshes histogram once
+  const latestRenderRef = useRef<{
+    photo: PhotoAsset;
+    viewMode: ViewMode;
+    isInteracting: boolean;
+  } | null>(null);
+
+  // Clean up any pending rAF on unmount only (avoid starving frames on rapid slider drags)
   useEffect(() => {
-    if (!photo) return;
-    const token = ++renderTokenRef.current;
-
-    if (renderRafRef.current !== null) {
-      window.cancelAnimationFrame(renderRafRef.current);
-      renderRafRef.current = null;
-    }
-
-    renderRafRef.current = window.requestAnimationFrame(async () => {
-      renderRafRef.current = null;
-      if (token !== renderTokenRef.current) return;
-
-      const afterTarget =
-        viewMode === "side-by-side" ? sideAfterRef.current : afterCanvasRef.current;
-      if (!afterTarget) return;
-
-      if (!isInteracting) {
-        setRendering(true);
-      }
-
-      try {
-        const result = await renderPhotoToCanvas(photo, afterTarget, {
-          maxEdge: isInteracting ? 1400 : 0,
-          showMaskOverlays: true,
-          bypassAllLayers: false,
-        });
-        if (token !== renderTokenRef.current) return;
-
-        if (!isInteracting) {
-          setRenderedSize({ w: result.width, h: result.height });
-          setLayersApplied(result.layersApplied);
-          onHistogramRef.current(computeHistogram(afterTarget, 96));
-        }
-      } catch (err) {
-        console.error("Error en renderizado:", err);
-      } finally {
-        if (token === renderTokenRef.current && !isInteracting) {
-          setRendering(false);
-        }
-      }
-    });
-
     return () => {
       if (renderRafRef.current !== null) {
         window.cancelAnimationFrame(renderRafRef.current);
         renderRafRef.current = null;
       }
     };
+  }, []);
+
+  // Non-starving rAF render pipeline for After canvas:
+  // - Coalesces rapid slider/wheel updates to at most one frame per vsync without cancelling in-flight vsyncs
+  // - While dragging (`isInteracting`), renders a 1400px working proxy and skips heavy histogram/spinner churn
+  // - On pointerup / commit, renders full native resolution (`maxEdge: 0`) and refreshes histogram once
+  useEffect(() => {
+    if (!photo) return;
+    latestRenderRef.current = { photo, viewMode, isInteracting };
+
+    if (renderRafRef.current !== null) return;
+
+    renderRafRef.current = window.requestAnimationFrame(async () => {
+      renderRafRef.current = null;
+      const job = latestRenderRef.current;
+      if (!job) return;
+
+      const token = ++renderTokenRef.current;
+      const afterTarget =
+        job.viewMode === "side-by-side" ? sideAfterRef.current : afterCanvasRef.current;
+      if (!afterTarget) return;
+
+      if (!job.isInteracting) {
+        setRendering(true);
+      }
+
+      try {
+        const result = await renderPhotoToCanvas(job.photo, afterTarget, {
+          maxEdge: job.isInteracting ? 1400 : 0,
+          showMaskOverlays: true,
+          bypassAllLayers: false,
+          isStale: () => token !== renderTokenRef.current,
+        });
+        if (result.stale || token !== renderTokenRef.current) return;
+
+        setRenderedSize({ w: result.width, h: result.height });
+        setLayersApplied(result.layersApplied);
+        if (!job.isInteracting) {
+          onHistogramRef.current(computeHistogram(afterTarget, 96));
+        }
+      } catch (err) {
+        console.error("Error en renderizado:", err);
+      } finally {
+        if (token === renderTokenRef.current && !job.isInteracting) {
+          setRendering(false);
+        }
+      }
+    });
   }, [photo, viewMode, isInteracting]);
 
   const computeNormalizedPointer = useCallback((clientX: number, clientY: number) => {

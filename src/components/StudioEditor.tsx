@@ -153,6 +153,20 @@ export function StudioEditor() {
     };
   }, []);
 
+  // Global safety net so proxy drag mode can never stay stuck if a pointerup fires off-element
+  useEffect(() => {
+    if (!isInteracting) return;
+    const endInteraction = () => setIsInteracting(false);
+    window.addEventListener("pointerup", endInteraction, true);
+    window.addEventListener("pointercancel", endInteraction, true);
+    window.addEventListener("blur", endInteraction);
+    return () => {
+      window.removeEventListener("pointerup", endInteraction, true);
+      window.removeEventListener("pointercancel", endInteraction, true);
+      window.removeEventListener("blur", endInteraction);
+    };
+  }, [isInteracting]);
+
   // Debounced autosave to localStorage (paused during active drags to prevent stutter)
   useEffect(() => {
     if (!project || booting || isInteracting) return;

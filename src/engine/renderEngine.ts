@@ -990,19 +990,38 @@ export interface RenderResultOptions {
   showMaskOverlays?: boolean;
   /** Force skipping all layers (renders pure untouched original) */
   bypassAllLayers?: boolean;
+  /** Optional predicate returning true if a newer render superseded this one */
+  isStale?: () => boolean;
 }
 
 let sharedWorkCanvas: HTMLCanvasElement | null = null;
+let sharedWorkCanvasBusy = false;
 
-function getSharedWorkCanvas(width: number, height: number): HTMLCanvasElement {
-  if (!sharedWorkCanvas) {
-    sharedWorkCanvas = document.createElement("canvas");
+function acquireWorkCanvas(
+  width: number,
+  height: number
+): { canvas: HTMLCanvasElement; pooled: boolean } {
+  if (!sharedWorkCanvasBusy) {
+    sharedWorkCanvasBusy = true;
+    if (!sharedWorkCanvas) {
+      sharedWorkCanvas = document.createElement("canvas");
+    }
+    if (sharedWorkCanvas.width !== width || sharedWorkCanvas.height !== height) {
+      sharedWorkCanvas.width = width;
+      sharedWorkCanvas.height = height;
+    }
+    return { canvas: sharedWorkCanvas, pooled: true };
   }
-  if (sharedWorkCanvas.width !== width || sharedWorkCanvas.height !== height) {
-    sharedWorkCanvas.width = width;
-    sharedWorkCanvas.height = height;
+  const isolated = document.createElement("canvas");
+  isolated.width = width;
+  isolated.height = height;
+  return { canvas: isolated, pooled: false };
+}
+
+function releaseWorkCanvas(pooled: boolean): void {
+  if (pooled) {
+    sharedWorkCanvasBusy = false;
   }
-  return sharedWorkCanvas;
 }
 
 /**
@@ -1013,8 +1032,12 @@ export async function renderPhotoToCanvas(
   photo: PhotoAsset,
   outputCanvas: HTMLCanvasElement,
   options?: RenderResultOptions
-): Promise<{ width: number; height: number; layersApplied: number }> {
+): Promise<{ width: number; height: number; layersApplied: number; stale?: boolean }> {
   const img = await getCachedImage(photo.src);
+  if (options?.isStale?.()) {
+    return { width: outputCanvas.width, height: outputCanvas.height, layersApplied: 0, stale: true };
+  }
+
   const natW = img.naturalWidth || photo.width || 1200;
   const natH = img.naturalHeight || photo.height || 1600;
   const maxEdge = options?.maxEdge ?? 0;
@@ -1039,94 +1062,105 @@ export async function renderPhotoToCanvas(
   let layersApplied = 0;
 
   if (!options?.bypassAllLayers) {
-    const workCanvas = getSharedWorkCanvas(targetW, targetH);
+    const acquired = acquireWorkCanvas(targetW, targetH);
+    const workCanvas = acquired.canvas;
     const workCtx = workCanvas.getContext("2d", { willReadFrequently: true });
 
-    for (const layer of photo.layers) {
-      if (!layer.visible || layer.opacity <= 0) continue;
-
-      const needsDevelop = hasDevelopAdjustments(layer.develop);
-      const needsCurves = hasCurvesAdjustments(layer.curves);
-      const needsColorWheels = hasColorWheelsAdjustments(layer.colorWheels);
-      const needsColorEditor = hasColorEditorAdjustments(layer.colorEditor);
-      const needsDetail = hasDetailAdjustments(layer.detail);
-      const needsEffects = hasEffectsAdjustments(layer.effects);
-      const needsZones = hasZoneAdjustments(layer.zoneParams);
-
-      if (
-        !needsDevelop &&
-        !needsCurves &&
-        !needsColorWheels &&
-        !needsColorEditor &&
-        !needsDetail &&
-        !needsEffects &&
-        !needsZones
-      ) {
-        continue;
-      }
-      if (!workCtx) continue;
-
-      workCtx.globalCompositeOperation = "source-over";
-      workCtx.globalAlpha = 1;
-      workCtx.clearRect(0, 0, targetW, targetH);
-      workCtx.drawImage(outputCanvas, 0, 0, targetW, targetH);
-
-      // Single pixel readback pass for Develop + Curves LUT + Color Wheels + Color Editor HSL
-      if (needsDevelop || needsCurves || needsColorWheels || needsColorEditor) {
-        const imgData = workCtx.getImageData(0, 0, targetW, targetH);
-        if (needsDevelop) {
-          applyDevelopToPixels(imgData.data, layer.develop);
+    try {
+      for (const layer of photo.layers) {
+        if (options?.isStale?.()) {
+          return { width: targetW, height: targetH, layersApplied, stale: true };
         }
-        if (needsCurves) {
-          applyCurvesToPixels(imgData.data, layer.curves);
+        if (!layer.visible || layer.opacity <= 0) continue;
+
+        const needsDevelop = hasDevelopAdjustments(layer.develop);
+        const needsCurves = hasCurvesAdjustments(layer.curves);
+        const needsColorWheels = hasColorWheelsAdjustments(layer.colorWheels);
+        const needsColorEditor = hasColorEditorAdjustments(layer.colorEditor);
+        const needsDetail = hasDetailAdjustments(layer.detail);
+        const needsEffects = hasEffectsAdjustments(layer.effects);
+        const needsZones = hasZoneAdjustments(layer.zoneParams);
+
+        if (
+          !needsDevelop &&
+          !needsCurves &&
+          !needsColorWheels &&
+          !needsColorEditor &&
+          !needsDetail &&
+          !needsEffects &&
+          !needsZones
+        ) {
+          continue;
         }
-        if (needsColorWheels) {
-          applyColorWheelsToPixels(imgData.data, layer.colorWheels);
+        if (!workCtx) continue;
+
+        workCtx.globalCompositeOperation = "source-over";
+        workCtx.globalAlpha = 1;
+        workCtx.clearRect(0, 0, targetW, targetH);
+        workCtx.drawImage(outputCanvas, 0, 0, targetW, targetH);
+
+        // Single pixel readback pass for Develop + Curves LUT + Color Wheels + Color Editor HSL
+        if (needsDevelop || needsCurves || needsColorWheels || needsColorEditor) {
+          const imgData = workCtx.getImageData(0, 0, targetW, targetH);
+          if (needsDevelop) {
+            applyDevelopToPixels(imgData.data, layer.develop);
+          }
+          if (needsCurves) {
+            applyCurvesToPixels(imgData.data, layer.curves);
+          }
+          if (needsColorWheels) {
+            applyColorWheelsToPixels(imgData.data, layer.colorWheels);
+          }
+          if (needsColorEditor) {
+            applyColorEditorToPixels(imgData.data, layer.colorEditor);
+          }
+          workCtx.putImageData(imgData, 0, 0);
         }
-        if (needsColorEditor) {
-          applyColorEditorToPixels(imgData.data, layer.colorEditor);
+
+        if (needsDetail) {
+          applyDetailToCanvas(workCanvas, layer.detail);
         }
-        workCtx.putImageData(imgData, 0, 0);
-      }
 
-      if (needsDetail) {
-        applyDetailToCanvas(workCanvas, layer.detail);
-      }
-
-      if (needsZones) {
-        applyZonesToCanvas(workCanvas, layer.zoneParams, photo.sampleKey);
-      }
-
-      if (needsEffects) {
-        applyEffectsToCanvas(workCanvas, layer.effects);
-      }
-
-      // Clip layer output using its grayscale mask if enabled
-      if (layer.mask.enabled && layer.mask.dataUrl) {
-        const alphaMask = await getMaskAlphaCanvas(
-          layer.id,
-          layer.mask.revision,
-          layer.mask.dataUrl,
-          targetW,
-          targetH,
-          layer.mask.feather ?? 0,
-          layer.mask.expand ?? 0
-        );
-        if (alphaMask) {
-          workCtx.save();
-          workCtx.globalCompositeOperation = "destination-in";
-          workCtx.drawImage(alphaMask, 0, 0, targetW, targetH);
-          workCtx.restore();
+        if (needsZones) {
+          applyZonesToCanvas(workCanvas, layer.zoneParams, photo.sampleKey);
         }
+
+        if (needsEffects) {
+          applyEffectsToCanvas(workCanvas, layer.effects);
+        }
+
+        // Clip layer output using its grayscale mask if enabled
+        if (layer.mask.enabled && layer.mask.dataUrl) {
+          const alphaMask = await getMaskAlphaCanvas(
+            layer.id,
+            layer.mask.revision,
+            layer.mask.dataUrl,
+            targetW,
+            targetH,
+            layer.mask.feather ?? 0,
+            layer.mask.expand ?? 0
+          );
+          if (options?.isStale?.()) {
+            return { width: targetW, height: targetH, layersApplied, stale: true };
+          }
+          if (alphaMask) {
+            workCtx.save();
+            workCtx.globalCompositeOperation = "destination-in";
+            workCtx.drawImage(alphaMask, 0, 0, targetW, targetH);
+            workCtx.restore();
+          }
+        }
+
+        ctx.save();
+        ctx.globalAlpha = clamp(layer.opacity / 100, 0, 1);
+        ctx.globalCompositeOperation = BLEND_MODE_COMPOSITE[layer.blendMode] ?? "source-over";
+        ctx.drawImage(workCanvas, 0, 0, targetW, targetH);
+        ctx.restore();
+
+        layersApplied += 1;
       }
-
-      ctx.save();
-      ctx.globalAlpha = clamp(layer.opacity / 100, 0, 1);
-      ctx.globalCompositeOperation = BLEND_MODE_COMPOSITE[layer.blendMode];
-      ctx.drawImage(workCanvas, 0, 0, targetW, targetH);
-      ctx.restore();
-
-      layersApplied += 1;
+    } finally {
+      releaseWorkCanvas(acquired.pooled);
     }
   }
 
@@ -1140,6 +1174,9 @@ export async function renderPhotoToCanvas(
       const tctx = tintCanvas.getContext("2d");
 
       for (const layer of overlayLayers) {
+        if (options?.isStale?.()) {
+          return { width: targetW, height: targetH, layersApplied, stale: true };
+        }
         if (!tctx) continue;
         tctx.clearRect(0, 0, targetW, targetH);
         if (layer.mask.dataUrl) {
@@ -1152,6 +1189,9 @@ export async function renderPhotoToCanvas(
             layer.mask.feather ?? 0,
             layer.mask.expand ?? 0
           );
+          if (options?.isStale?.()) {
+            return { width: targetW, height: targetH, layersApplied, stale: true };
+          }
           if (!alphaMask) continue;
           tctx.fillStyle = "rgba(224, 62, 62, 0.56)";
           tctx.fillRect(0, 0, targetW, targetH);
