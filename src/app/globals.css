@@ -1,0 +1,254 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-obsidian: #0a0a0b;
+  --color-obsidian-deep: #050506;
+  --color-canvas: #0a0a0b;
+  --color-panel: #141416;
+  --color-surface: #1b1b1f;
+  --color-surface-hover: #222228;
+  --color-border-subtle: rgba(239, 236, 230, 0.14);
+  --color-border-strong: rgba(239, 236, 230, 0.3);
+  --color-bone: #efece6;
+  --color-cream: #e1e0cc;
+  --color-cream-soft: #dedbc8;
+  --color-ink: #efece6;
+  --color-ink-muted: #a6a299;
+  --color-ink-dim: #8e8b84;
+  --color-accent: #c6a87c;
+  --color-accent-hover: #d6be99;
+  --color-emerald-studio: #3fa174;
+  --color-mask: #e03e3e;
+
+  --font-sans: var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, monospace;
+  --font-almarai: var(--font-almarai), "Almarai", "Inter", sans-serif;
+  --font-instrument: var(--font-instrument-serif), "Instrument Serif", Georgia, serif;
+}
+
+:root {
+  color-scheme: dark;
+  /* Core Surfaces — Home (#000000 / #101010 / #212121) & Studio (Obsidian / Bone / Champagne) */
+  --obsidian: #0a0a0b;
+  --obsidian-deep: #050506;
+  --obsidian-elevated: #141416;
+  --obsidian-line: rgba(239, 236, 230, 0.14);
+  --obsidian-line-strong: rgba(239, 236, 230, 0.3);
+
+  --bone: #efece6;
+  --cream: #e1e0cc;
+  --cream-soft: #dedbc8;
+  --ink-on-dark: #efece6;
+  --ink-on-dark-muted: #a6a299;
+  --ink-on-dark-dim: #8e8b84;
+
+  --champagne: #c6a87c;
+  --champagne-bright: #d6be99;
+  --champagne-tint: rgba(198, 168, 124, 0.14);
+  --champagne-border: rgba(198, 168, 124, 0.45);
+
+  --emerald: #3fa174;
+  --c1-canvas: #0a0a0b;
+  --c1-panel: #141416;
+  --c1-surface: #1b1b1f;
+  --c1-border: rgba(239, 236, 230, 0.14);
+  --c1-accent: #c6a87c;
+  --c1-mask: #e03e3e;
+
+  --ease-expo-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --t-press: 130ms;
+  --t-fast: 180ms;
+  --t-med: 280ms;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background-color: #000000;
+  color: #e1e0cc;
+  font-family: var(--font-sans);
+}
+
+::selection {
+  background: #dedbc8;
+  color: #000000;
+}
+
+:focus-visible {
+  outline: 2px solid var(--champagne);
+  outline-offset: 2px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+.font-home {
+  font-family: var(--font-almarai);
+}
+
+.font-accent-serif {
+  font-family: var(--font-instrument);
+  font-style: italic;
+  font-weight: 400;
+}
+
+/* Required noise utilities for Home Hub */
+.noise-overlay {
+  position: relative;
+}
+
+.noise-overlay::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.085;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 220px 220px;
+}
+
+.bg-noise {
+  position: relative;
+  background-color: #000000;
+}
+
+.bg-noise::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.095;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n2'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n2)'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 200px 200px;
+}
+
+/* Gentle cinematic slow Ken Burns motion for offline hero backdrop */
+@keyframes cinemaDrift {
+  0% {
+    transform: scale(1.01) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.06) translate3d(-0.8%, -0.5%, 0);
+  }
+  100% {
+    transform: scale(1.01) translate3d(0, 0, 0);
+  }
+}
+
+.animate-cinema-drift {
+  animation: cinemaDrift 22s ease-in-out infinite;
+}
+
+/* Tactile press feedback */
+.studio-press {
+  transition:
+    transform var(--t-press) var(--ease-out),
+    background-color var(--t-fast) var(--ease-out),
+    border-color var(--t-fast) var(--ease-out),
+    color var(--t-fast) var(--ease-out);
+}
+.studio-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Precision matte scrollbars tinted with champagne */
+.c1-scroll::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+.c1-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.c1-scroll::-webkit-scrollbar-thumb {
+  background: rgba(198, 168, 124, 0.24);
+  border-radius: 9999px;
+}
+.c1-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(198, 168, 124, 0.52);
+}
+
+/* Capture One style precision range input */
+input[type="range"].c1-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 16px;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].c1-range:focus {
+  outline: none;
+}
+
+input[type="range"].c1-range::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 9999px;
+  background: transparent;
+}
+
+input[type="range"].c1-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 9999px;
+  background: var(--bone);
+  border: 1.5px solid var(--obsidian);
+  box-shadow: 0 0 0 1px rgba(239, 236, 230, 0.25), 0 1px 3px rgba(0, 0, 0, 0.65);
+  margin-top: -4.5px;
+  transition: transform var(--t-press) var(--ease-out), background-color var(--t-fast) var(--ease-out);
+}
+
+input[type="range"].c1-range:hover::-webkit-slider-thumb,
+input[type="range"].c1-range:focus-visible::-webkit-slider-thumb {
+  background: var(--champagne);
+  transform: scale(1.14);
+}
+
+input[type="range"].c1-range::-moz-range-track {
+  height: 2px;
+  border-radius: 9999px;
+  background: transparent;
+}
+
+input[type="range"].c1-range::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border-radius: 9999px;
+  background: var(--bone);
+  border: 1.5px solid var(--obsidian);
+  box-shadow: 0 0 0 1px rgba(239, 236, 230, 0.25), 0 1px 3px rgba(0, 0, 0, 0.65);
+  transition: transform var(--t-press) var(--ease-out), background-color var(--t-fast) var(--ease-out);
+}
+
+input[type="range"].c1-range:hover::-moz-range-thumb,
+input[type="range"].c1-range:focus-visible::-moz-range-thumb {
+  background: var(--champagne);
+  transform: scale(1.14);
+}
+
+/* Subtle darkroom dot grid for canvas backdrop */
+.c1-backdrop-grid {
+  background-color: var(--obsidian);
+  background-image: radial-gradient(rgba(239, 236, 230, 0.032) 1px, transparent 0);
+  background-size: 20px 20px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

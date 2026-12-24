@@ -1,0 +1,96 @@
+import { StudioProject } from "@/types/editor";
+
+export const STORAGE_KEY = "rivas_studio_ai_project_v1";
+
+export interface SaveResult {
+  ok: boolean;
+  reason?: "quota" | "unavailable" | "error";
+  sizeKb: number;
+}
+
+export function serializeProject(project: StudioProject): string {
+  const payload: StudioProject = {
+    ...project,
+    schema: "rivas-studio-project/v1",
+    updatedAt: new Date().toISOString(),
+  };
+  return JSON.stringify(payload, null, 2);
+}
+
+export function saveProjectToLocalStorage(project: StudioProject): SaveResult {
+  if (typeof window === "undefined") {
+    return { ok: false, reason: "unavailable", sizeKb: 0 };
+  }
+  try {
+    const serialized = JSON.stringify({
+      ...project,
+      schema: "rivas-studio-project/v1",
+      updatedAt: new Date().toISOString(),
+    });
+    const sizeKb = Math.round((serialized.length * 2) / 1024);
+    window.localStorage.setItem(STORAGE_KEY, serialized);
+    return { ok: true, sizeKb };
+  } catch (err) {
+    const isQuota =
+      err instanceof DOMException &&
+      (err.name === "QuotaExceededError" || err.name === "NS_ERROR_DOM_QUOTA_REACHED");
+    if (isQuota) {
+      return { ok: false, reason: "quota", sizeKb: 0 };
+    }
+    return { ok: false, reason: "error", sizeKb: 0 };
+  }
+}
+
+export function loadProjectFromLocalStorage(): StudioProject | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    return parseProjectJson(raw);
+  } catch {
+    return null;
+  }
+}
+
+export function parseProjectJson(raw: string): StudioProject | null {
+  try {
+    const data = JSON.parse(raw) as Partial<StudioProject>;
+    if (
+      !data ||
+      data.schema !== "rivas-studio-project/v1" ||
+      typeof data.name !== "string" ||
+      !Array.isArray(data.photos)
+    ) {
+      return null;
+    }
+    const validPhotos = data.photos.filter(
+      (p) =>
+        p &&
+        typeof p.id === "string" &&
+        typeof p.src === "string" &&
+        Array.isArray(p.layers)
+    );
+    return {
+      schema: "rivas-studio-project/v1",
+      id: typeof data.id === "string" ? data.id : "proj_imported",
+      name: data.name,
+      activePhotoId:
+        data.activePhotoId && validPhotos.some((p) => p.id === data.activePhotoId)
+          ? data.activePhotoId
+          : validPhotos[0]?.id ?? null,
+      photos: validPhotos,
+      updatedAt: typeof data.updatedAt === "string" ? data.updatedAt : new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearStoredProject(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}

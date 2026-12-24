@@ -1,0 +1,960 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Loader2 } from "lucide-react";
+import {
+  BrushToolState,
+  DevelopParams,
+  EditorLayer,
+  ExportFormat,
+  HistogramData,
+  LayerType,
+  PhotoAsset,
+  StudioProject,
+  SyncOptions,
+  ToastItem,
+  ViewMode,
+  ZoneId,
+  ZoneParamsMap,
+} from "@/types/editor";
+import {
+  DEFAULT_BRUSH,
+  DEFAULT_DEVELOP,
+  DEFAULT_ZONE_PARAMS,
+  LAYER_TYPE_META,
+  cloneLayerForSync,
+  createDefaultLayer,
+} from "@/engine/defaults";
+import { applyBrushDabToMask, fillMask, invertMask } from "@/engine/maskUtils";
+import {
+  getActiveSegmentationProvider,
+  segmentImageZone,
+} from "@/engine/segmentationEngine";
+import { exportRenderedPhoto } from "@/engine/renderEngine";
+import { buildSampleProject } from "@/engine/sampleSession";
+import {
+  clearStoredProject,
+  loadProjectFromLocalStorage,
+  parseProjectJson,
+  saveProjectToLocalStorage,
+  serializeProject,
+} from "@/engine/storage";
+import {
+  compressImportedImage,
+  downloadDataUrl,
+  downloadTextFile,
+  readFileAsDataUrl,
+  slugifyFilename,
+  uid,
+} from "@/lib/utils";
+import { TopBar } from "./TopBar";
+import { LayerStackPanel } from "./LayerStackPanel";
+import { CanvasViewport } from "./CanvasViewport";
+import { Filmstrip } from "./Filmstrip";
+import { InspectorPanel } from "./InspectorPanel";
+import { ExportModal } from "./ExportModal";
+import { SyncModal } from "./SyncModal";
+import { ToastStack } from "./Toast";
+
+export function StudioEditor() {
+  const [project, setProject] = useState<StudioProject | null>(null);
+  const [booting, setBooting] = useState(true);
+  const [viewMode, setViewMode] = useState<ViewMode>("split");
+  const [splitPosition, setSplitPosition] = useState(50);
+  const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
+  const [histogram, setHistogram] = useState<HistogramData | null>(null);
+  const [brush, setBrush] = useState<BrushToolState>(DEFAULT_BRUSH);
+  const [segmentingZone, setSegmentingZone] = useState<ZoneId | null>(null);
+  const [saveStatus, setSaveStatus] = useState<"saved" | "saving" | "warning" | "idle">("idle");
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const provider = useMemo(() => getActiveSegmentationProvider(), []);
+  const pendingZoneCreateRef = useRef<Set<ZoneId>>(new Set());
+
+  const pushToast = useCallback(
+    (message: string, tone: ToastItem["tone"] = "info") => {
+      const id = uid("toast");
+      setToasts((prev) => [...prev.slice(-3), { id, message, tone }]);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 3200);
+    },
+    []
+  );
+
+  // Initial load: localStorage sidecar -> fallback to bundled sample session
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const saved = loadProjectFromLocalStorage();
+      if (saved && saved.photos.length > 0) {
+        if (active) {
+          setProject(saved);
+          setSaveStatus("saved");
+          setBooting(false);
+        }
+        return;
+      }
+      const sample = await buildSampleProject();
+      if (active) {
+        setProject(sample);
+        setSaveStatus("saved");
+        setBooting(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Debounced autosave to localStorage
+  useEffect(() => {
+    if (!project || booting) return;
+    const timer = window.setTimeout(() => {
+      const res = saveProjectToLocalStorage(project);
+      if (res.ok) {
+        setSaveStatus("saved");
+      } else if (res.reason === "quota") {
+        setSaveStatus("warning");
+      } else {
+        setSaveStatus("idle");
+      }
+    }, 550);
+    return () => window.clearTimeout(timer);
+  }, [project, booting]);
+
+  const activePhoto = useMemo(
+    () =>
+      project?.photos.find((p) => p.id === project.activePhotoId) ??
+      project?.photos[0] ??
+      null,
+    [project]
+  );
+
+  const selectedLayer = useMemo(
+    () =>
+      activePhoto?.layers.find((l) => l.id === activePhoto.selectedLayerId) ??
+      activePhoto?.layers[activePhoto.layers.length - 1] ??
+      null,
+    [activePhoto]
+  );
+
+  // Update helper scoped to active photo
+  const updateActivePhoto = useCallback(
+    (updater: (photo: PhotoAsset) => PhotoAsset) => {
+      setProject((prev) => {
+        if (!prev) return prev;
+        const targetId = prev.activePhotoId ?? prev.photos[0]?.id;
+        if (!targetId) return prev;
+        return {
+          ...prev,
+          updatedAt: new Date().toISOString(),
+          photos: prev.photos.map((p) =>
+            p.id === targetId
+              ? { ...updater(p), updatedAt: new Date().toISOString() }
+              : p
+          ),
+        };
+      });
+    },
+    []
+  );
+
+  const handleRenameProject = useCallback((name: string) => {
+    setProject((prev) => (prev ? { ...prev, name, updatedAt: new Date().toISOString() } : prev));
+  }, []);
+
+  const handleSelectPhoto = useCallback((photoId: string) => {
+    setProject((prev) => (prev ? { ...prev, activePhotoId: photoId } : prev));
+  }, []);
+
+  const handleRemovePhoto = useCallback(
+    (photoId: string) => {
+      setProject((prev) => {
+        if (!prev) return prev;
+        const nextPhotos = prev.photos.filter((p) => p.id !== photoId);
+        const nextActive =
+          prev.activePhotoId === photoId ? nextPhotos[0]?.id ?? null : prev.activePhotoId;
+        return {
+          ...prev,
+          photos: nextPhotos,
+          activePhotoId: nextActive,
+          updatedAt: new Date().toISOString(),
+        };
+      });
+      pushToast("Fotografía eliminada de la sesión.", "info");
+    },
+    [pushToast]
+  );
+
+  const handleImportPhotos = useCallback(
+    async (files: FileList) => {
+      const validFiles = Array.from(files).filter((f) =>
+        /^image\/(jpeg|jpg|png|webp)$/i.test(f.type)
+      );
+      if (validFiles.length === 0) {
+        pushToast("Selecciona archivos JPG, PNG o WEBP válidos.", "warning");
+        return;
+      }
+
+      const added: PhotoAsset[] = [];
+      for (const file of validFiles) {
+        try {
+          const rawUrl = await readFileAsDataUrl(file);
+          const compressed = await compressImportedImage(rawUrl, 1600, 0.88);
+          const baseLayer = createDefaultLayer("color", { name: "Revelado Base" });
+          added.push({
+            id: uid("photo"),
+            name: file.name,
+            src: compressed.dataUrl,
+            width: compressed.width,
+            height: compressed.height,
+            layers: [baseLayer],
+            selectedLayerId: baseLayer.id,
+            updatedAt: new Date().toISOString(),
+          });
+        } catch (err) {
+          console.error(err);
+          pushToast(`No se pudo importar ${file.name}.`, "error");
+        }
+      }
+
+      if (added.length > 0) {
+        setProject((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            photos: [...prev.photos, ...added],
+            activePhotoId: added[added.length - 1].id,
+            updatedAt: new Date().toISOString(),
+          };
+        });
+        pushToast(
+          `${added.length} ${added.length === 1 ? "foto importada" : "fotos importadas"}.`,
+          "success"
+        );
+      }
+    },
+    [pushToast]
+  );
+
+  // Layer Stack operations
+  const handleSelectLayer = useCallback(
+    (layerId: string) => {
+      updateActivePhoto((p) => ({ ...p, selectedLayerId: layerId }));
+    },
+    [updateActivePhoto]
+  );
+
+  const handleAddLayer = useCallback(
+    async (type: LayerType) => {
+      if (!activePhoto) return;
+      const meta = LAYER_TYPE_META[type];
+      let mask = undefined;
+      if (type !== "color") {
+        setSegmentingZone(type);
+        try {
+          const seg = await segmentImageZone(activePhoto.src, type, {
+            sampleKey: activePhoto.sampleKey,
+            resolution: 256,
+          });
+          mask = seg.mask;
+        } catch (err) {
+          console.error(err);
+        } finally {
+          setSegmentingZone(null);
+        }
+      }
+
+      const newLayer = createDefaultLayer(type, {
+        name: `${meta.label} ${activePhoto.layers.filter((l) => l.type === type).length + 1}`,
+        mask,
+      });
+
+      updateActivePhoto((p) => ({
+        ...p,
+        layers: [...p.layers, newLayer],
+        selectedLayerId: newLayer.id,
+      }));
+      pushToast(`Capa "${newLayer.name}" añadida al stack.`, "success");
+    },
+    [activePhoto, pushToast, updateActivePhoto]
+  );
+
+  const handleUpdateLayer = useCallback(
+    (layerId: string, updater: (layer: EditorLayer) => EditorLayer) => {
+      updateActivePhoto((p) => ({
+        ...p,
+        layers: p.layers.map((l) => (l.id === layerId ? updater(l) : l)),
+      }));
+    },
+    [updateActivePhoto]
+  );
+
+  const handleMoveLayer = useCallback(
+    (layerId: string, direction: "up" | "down") => {
+      updateActivePhoto((p) => {
+        const idx = p.layers.findIndex((l) => l.id === layerId);
+        if (idx === -1) return p;
+        // Internal array is bottom-to-top: moving "up" (forward) means index + 1
+        const nextIdx = direction === "up" ? idx + 1 : idx - 1;
+        if (nextIdx < 0 || nextIdx >= p.layers.length) return p;
+        const copy = [...p.layers];
+        const [moved] = copy.splice(idx, 1);
+        copy.splice(nextIdx, 0, moved);
+        return { ...p, layers: copy };
+      });
+    },
+    [updateActivePhoto]
+  );
+
+  const handleReorderLayers = useCallback(
+    (draggedId: string, targetId: string) => {
+      updateActivePhoto((p) => {
+        const fromIdx = p.layers.findIndex((l) => l.id === draggedId);
+        const toIdx = p.layers.findIndex((l) => l.id === targetId);
+        if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return p;
+        const copy = [...p.layers];
+        const [moved] = copy.splice(fromIdx, 1);
+        copy.splice(toIdx, 0, moved);
+        return { ...p, layers: copy };
+      });
+    },
+    [updateActivePhoto]
+  );
+
+  const handleDuplicateLayer = useCallback(
+    (layerId: string) => {
+      updateActivePhoto((p) => {
+        const idx = p.layers.findIndex((l) => l.id === layerId);
+        if (idx === -1) return p;
+        const orig = p.layers[idx];
+        const dup = cloneLayerForSync(orig);
+        dup.name = `${orig.name} copia`;
+        const copy = [...p.layers];
+        copy.splice(idx + 1, 0, dup);
+        return { ...p, layers: copy, selectedLayerId: dup.id };
+      });
+      pushToast("Capa duplicada.", "info");
+    },
+    [pushToast, updateActivePhoto]
+  );
+
+  const handleDeleteLayer = useCallback(
+    (layerId: string) => {
+      updateActivePhoto((p) => {
+        const nextLayers = p.layers.filter((l) => l.id !== layerId);
+        const nextSelected =
+          p.selectedLayerId === layerId
+            ? nextLayers[nextLayers.length - 1]?.id ?? null
+            : p.selectedLayerId;
+        return { ...p, layers: nextLayers, selectedLayerId: nextSelected };
+      });
+    },
+    [updateActivePhoto]
+  );
+
+  const handleToggleMaskOverlay = useCallback(
+    (layerId: string) => {
+      updateActivePhoto((p) => ({
+        ...p,
+        layers: p.layers.map((l) =>
+          l.id === layerId
+            ? {
+                ...l,
+                mask: { ...l.mask, overlayVisible: !l.mask.overlayVisible },
+              }
+            : l
+        ),
+      }));
+    },
+    [updateActivePhoto]
+  );
+
+  const handleBrushStroke = useCallback(
+    async (normX: number, normY: number) => {
+      if (!activePhoto || !selectedLayer) return;
+      const aspect = (activePhoto.width || 3) / Math.max(1, activePhoto.height || 4);
+      const updatedMask = await applyBrushDabToMask(
+        selectedLayer.mask,
+        normX,
+        normY,
+        brush,
+        aspect
+      );
+      handleUpdateLayer(selectedLayer.id, (l) => ({
+        ...l,
+        mask: { ...updatedMask, overlayVisible: l.mask.overlayVisible },
+      }));
+    },
+    [activePhoto, brush, handleUpdateLayer, selectedLayer]
+  );
+
+  const handleMaskAction = useCallback(
+    async (layerId: string, action: "invert" | "fill-white" | "fill-black") => {
+      const layer = activePhoto?.layers.find((l) => l.id === layerId);
+      if (!layer) return;
+      let nextMask = layer.mask;
+      if (action === "invert") {
+        nextMask = await invertMask(layer.mask);
+      } else if (action === "fill-white") {
+        nextMask = fillMask(layer.mask, "white");
+      } else {
+        nextMask = fillMask(layer.mask, "black");
+      }
+      handleUpdateLayer(layerId, (l) => ({ ...l, mask: nextMask }));
+    },
+    [activePhoto, handleUpdateLayer]
+  );
+
+  // Inspector: Develop & Color
+  const handleUpdateDevelop = useCallback(
+    (patch: Partial<DevelopParams>) => {
+      updateActivePhoto((p) => {
+        if (p.layers.length === 0) {
+          const fresh = createDefaultLayer("color", {
+            name: "Revelado Base",
+            develop: { ...DEFAULT_DEVELOP, ...patch },
+          });
+          return { ...p, layers: [fresh], selectedLayerId: fresh.id };
+        }
+        const targetId = p.selectedLayerId ?? p.layers[p.layers.length - 1].id;
+        return {
+          ...p,
+          selectedLayerId: targetId,
+          layers: p.layers.map((l) =>
+            l.id === targetId ? { ...l, develop: { ...l.develop, ...patch } } : l
+          ),
+        };
+      });
+    },
+    [updateActivePhoto]
+  );
+
+  const handleResetDevelop = useCallback(() => {
+    if (!selectedLayer) return;
+    handleUpdateLayer(selectedLayer.id, (l) => ({
+      ...l,
+      develop: { ...DEFAULT_DEVELOP },
+    }));
+  }, [handleUpdateLayer, selectedLayer]);
+
+  // Inspector: Zone Retouch (Evoto style)
+  const findZoneLayerId = useCallback(
+    (photo: PhotoAsset, zone: ZoneId): string | null => {
+      const sel = photo.layers.find((l) => l.id === photo.selectedLayerId);
+      if (sel && (sel.type === zone || sel.mask.zone === zone)) {
+        return sel.id;
+      }
+      const reversed = [...photo.layers].reverse();
+      return reversed.find((l) => l.type === zone || l.mask.zone === zone)?.id ?? null;
+    },
+    []
+  );
+
+  const handleUpdateZoneParams = useCallback(
+    <Z extends ZoneId>(zone: Z, patch: Partial<ZoneParamsMap[Z]>) => {
+      if (!activePhoto) return;
+      const existingId = findZoneLayerId(activePhoto, zone);
+
+      if (existingId) {
+        updateActivePhoto((p) => ({
+          ...p,
+          selectedLayerId: existingId,
+          layers: p.layers.map((l) =>
+            l.id === existingId
+              ? {
+                  ...l,
+                  zoneParams: {
+                    ...l.zoneParams,
+                    [zone]: {
+                      ...l.zoneParams[zone],
+                      ...patch,
+                    },
+                  },
+                }
+              : l
+          ),
+        }));
+        return;
+      }
+
+      // Auto-create layer immediately for responsive feel, then attach AI mask
+      if (pendingZoneCreateRef.current.has(zone)) return;
+      pendingZoneCreateRef.current.add(zone);
+      const newLayer = createDefaultLayer(zone, {
+        name: `${LAYER_TYPE_META[zone].label} — IA`,
+        zoneParams: {
+          [zone]: {
+            ...DEFAULT_ZONE_PARAMS[zone],
+            ...patch,
+          },
+        } as Partial<ZoneParamsMap>,
+      });
+
+      updateActivePhoto((p) => ({
+        ...p,
+        layers: [...p.layers, newLayer],
+        selectedLayerId: newLayer.id,
+      }));
+
+      segmentImageZone(activePhoto.src, zone, {
+        sampleKey: activePhoto.sampleKey,
+        resolution: 256,
+      })
+        .then((seg) => {
+          updateActivePhoto((p) => ({
+            ...p,
+            layers: p.layers.map((l) =>
+              l.id === newLayer.id ? { ...l, mask: seg.mask } : l
+            ),
+          }));
+        })
+        .finally(() => {
+          pendingZoneCreateRef.current.delete(zone);
+        });
+    },
+    [activePhoto, findZoneLayerId, updateActivePhoto]
+  );
+
+  const handleResetZone = useCallback(
+    (zone: ZoneId) => {
+      if (!activePhoto) return;
+      const id = findZoneLayerId(activePhoto, zone);
+      if (!id) return;
+      handleUpdateLayer(id, (l) => ({
+        ...l,
+        zoneParams: {
+          ...l.zoneParams,
+          [zone]: { ...DEFAULT_ZONE_PARAMS[zone] },
+        },
+      }));
+    },
+    [activePhoto, findZoneLayerId, handleUpdateLayer]
+  );
+
+  const handleRunAutoSegment = useCallback(
+    async (zone: ZoneId) => {
+      if (!activePhoto) return;
+      setSegmentingZone(zone);
+      try {
+        const result = await segmentImageZone(activePhoto.src, zone, {
+          sampleKey: activePhoto.sampleKey,
+          resolution: 288,
+        });
+        const existingId = findZoneLayerId(activePhoto, zone);
+        if (existingId) {
+          updateActivePhoto((p) => ({
+            ...p,
+            selectedLayerId: existingId,
+            layers: p.layers.map((l) =>
+              l.id === existingId
+                ? {
+                    ...l,
+                    mask: { ...result.mask, overlayVisible: true },
+                  }
+                : l
+            ),
+          }));
+        } else {
+          const fresh = createDefaultLayer(zone, {
+            name: `${LAYER_TYPE_META[zone].label} — IA`,
+            mask: { ...result.mask, overlayVisible: true },
+          });
+          updateActivePhoto((p) => ({
+            ...p,
+            layers: [...p.layers, fresh],
+            selectedLayerId: fresh.id,
+          }));
+        }
+        pushToast(
+          `Máscara "${LAYER_TYPE_META[zone].label}" generada (${result.durationMs} ms · conf. ${Math.round(
+            result.confidence * 100
+          )}%).`,
+          "success"
+        );
+      } catch (err) {
+        console.error(err);
+        pushToast("No se pudo ejecutar la segmentación de zona.", "error");
+      } finally {
+        setSegmentingZone(null);
+      }
+    },
+    [activePhoto, findZoneLayerId, pushToast, updateActivePhoto]
+  );
+
+  const handleToggleZoneMaskOverlay = useCallback(
+    async (zone: ZoneId) => {
+      if (!activePhoto) return;
+      const existingId = findZoneLayerId(activePhoto, zone);
+      if (existingId) {
+        handleToggleMaskOverlay(existingId);
+        return;
+      }
+      await handleRunAutoSegment(zone);
+    },
+    [activePhoto, findZoneLayerId, handleRunAutoSegment, handleToggleMaskOverlay]
+  );
+
+  const handleLinkOrCreateZoneLayer = useCallback(
+    async (zone: ZoneId) => {
+      if (!activePhoto) return;
+      const existingId = findZoneLayerId(activePhoto, zone);
+      if (existingId) {
+        updateActivePhoto((p) => ({ ...p, selectedLayerId: existingId }));
+        pushToast(`Capa "${LAYER_TYPE_META[zone].label}" seleccionada.`, "info");
+        return;
+      }
+      await handleAddLayer(zone);
+    },
+    [activePhoto, findZoneLayerId, handleAddLayer, pushToast, updateActivePhoto]
+  );
+
+  // Batch Sync Session (Evoto workflow)
+  const handleConfirmSync = useCallback(
+    async (options: SyncOptions) => {
+      if (!project || !activePhoto) return;
+      const targets = project.photos.filter((p) => p.id !== activePhoto.id);
+      if (targets.length === 0) {
+        setSyncOpen(false);
+        return;
+      }
+
+      setSyncing(true);
+      try {
+        const syncedPhotos: PhotoAsset[] = [];
+
+        for (const target of project.photos) {
+          if (target.id === activePhoto.id) {
+            syncedPhotos.push(target);
+            continue;
+          }
+
+          if (options.includeLayerStructure) {
+            const newLayers: EditorLayer[] = [];
+            for (const srcLayer of activePhoto.layers) {
+              let mask = srcLayer.mask;
+              if (options.includeZones && srcLayer.type !== "color") {
+                const seg = await segmentImageZone(target.src, srcLayer.type, {
+                  sampleKey: target.sampleKey,
+                  resolution: 256,
+                });
+                mask = seg.mask;
+              }
+              const cloned = cloneLayerForSync(srcLayer, mask);
+              if (!options.includeColor) {
+                cloned.develop = { ...DEFAULT_DEVELOP };
+              }
+              if (!options.includeZones) {
+                cloned.zoneParams = {
+                  skin: { ...DEFAULT_ZONE_PARAMS.skin },
+                  eyes: { ...DEFAULT_ZONE_PARAMS.eyes },
+                  clothing: { ...DEFAULT_ZONE_PARAMS.clothing },
+                  background: { ...DEFAULT_ZONE_PARAMS.background },
+                };
+              }
+              newLayers.push(cloned);
+            }
+            syncedPhotos.push({
+              ...target,
+              layers: newLayers,
+              selectedLayerId: newLayers[0]?.id ?? null,
+              syncedFrom: activePhoto.name,
+              updatedAt: new Date().toISOString(),
+            });
+          } else {
+            // Merge color / zone params into matching existing layers
+            const updatedLayers = [...target.layers];
+            if (options.includeColor) {
+              const srcColor = activePhoto.layers.find((l) => l.type === "color");
+              if (srcColor) {
+                const idx = updatedLayers.findIndex((l) => l.type === "color");
+                if (idx >= 0) {
+                  updatedLayers[idx] = {
+                    ...updatedLayers[idx],
+                    develop: { ...srcColor.develop },
+                  };
+                } else {
+                  updatedLayers.unshift(
+                    createDefaultLayer("color", {
+                      name: srcColor.name,
+                      develop: { ...srcColor.develop },
+                    })
+                  );
+                }
+              }
+            }
+            if (options.includeZones) {
+              for (const zone of ["skin", "eyes", "clothing", "background"] as ZoneId[]) {
+                const srcZone = [...activePhoto.layers]
+                  .reverse()
+                  .find((l) => l.type === zone);
+                if (!srcZone) continue;
+                const seg = await segmentImageZone(target.src, zone, {
+                  sampleKey: target.sampleKey,
+                  resolution: 256,
+                });
+                const idx = updatedLayers.findIndex((l) => l.type === zone);
+                if (idx >= 0) {
+                  updatedLayers[idx] = {
+                    ...updatedLayers[idx],
+                    zoneParams: {
+                      ...updatedLayers[idx].zoneParams,
+                      [zone]: { ...srcZone.zoneParams[zone] },
+                    },
+                    mask: seg.mask,
+                  };
+                } else {
+                  updatedLayers.push(
+                    createDefaultLayer(zone, {
+                      name: srcZone.name,
+                      mask: seg.mask,
+                      zoneParams: { [zone]: { ...srcZone.zoneParams[zone] } },
+                    })
+                  );
+                }
+              }
+            }
+            syncedPhotos.push({
+              ...target,
+              layers: updatedLayers,
+              syncedFrom: activePhoto.name,
+              updatedAt: new Date().toISOString(),
+            });
+          }
+        }
+
+        setProject((prev) =>
+          prev
+            ? {
+                ...prev,
+                photos: syncedPhotos,
+                updatedAt: new Date().toISOString(),
+              }
+            : prev
+        );
+        setSyncOpen(false);
+        pushToast(
+          `Ajustes sincronizados en ${targets.length} ${
+            targets.length === 1 ? "fotografía" : "fotografías"
+          }.`,
+          "success"
+        );
+      } catch (err) {
+        console.error(err);
+        pushToast("Ocurrió un error al sincronizar la sesión.", "error");
+      } finally {
+        setSyncing(false);
+      }
+    },
+    [activePhoto, project, pushToast]
+  );
+
+  // Export final rendered image
+  const handleConfirmExport = useCallback(
+    async (format: ExportFormat, quality: number) => {
+      if (!activePhoto) return;
+      setExporting(true);
+      try {
+        const dataUrl = await exportRenderedPhoto(activePhoto, format, quality);
+        const ext =
+          format === "image/png" ? "png" : format === "image/webp" ? "webp" : "jpg";
+        const base = activePhoto.name.replace(/\.[^/.]+$/, "");
+        downloadDataUrl(dataUrl, `${slugifyFilename(base)}-rivas.${ext}`);
+        setExportOpen(false);
+        pushToast(`Exportación completada (.${ext.toUpperCase()}).`, "success");
+      } catch (err) {
+        console.error(err);
+        pushToast("No se pudo exportar la fotografía.", "error");
+      } finally {
+        setExporting(false);
+      }
+    },
+    [activePhoto, pushToast]
+  );
+
+  // Sidecar JSON export/import
+  const handleExportJson = useCallback(() => {
+    if (!project) return;
+    const json = serializeProject(project);
+    downloadTextFile(json, `${slugifyFilename(project.name)}.rivas.json`);
+    pushToast("Proyecto JSON sidecar exportado.", "success");
+  }, [project, pushToast]);
+
+  const handleImportJson = useCallback(
+    async (file: File) => {
+      try {
+        const text = await file.text();
+        const parsed = parseProjectJson(text);
+        if (!parsed) {
+          pushToast("El archivo JSON no tiene un esquema válido.", "error");
+          return;
+        }
+        setProject(parsed);
+        pushToast(`Proyecto "${parsed.name}" cargado.`, "success");
+      } catch {
+        pushToast("Error leyendo el archivo JSON.", "error");
+      }
+    },
+    [pushToast]
+  );
+
+  const handleResetSamples = useCallback(async () => {
+    setBooting(true);
+    clearStoredProject();
+    const sample = await buildSampleProject();
+    setProject(sample);
+    setBooting(false);
+    pushToast("Sesión de prueba restaurada.", "info");
+  }, [pushToast]);
+
+  // Useful studio keyboard shortcuts
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+      if (e.key === "\\") {
+        setViewMode((m) => (m === "split" ? "result" : "split"));
+      } else if (e.key.toLowerCase() === "b" && selectedLayer) {
+        setBrush((b) => ({ ...b, active: !b.active }));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedLayer]);
+
+  if (booting || !project) {
+    return (
+      <div className="flex h-screen w-screen flex-col items-center justify-center gap-3 bg-[#0a0a0b] text-[#a6a299]">
+        <Loader2 className="h-5 w-5 animate-spin text-[#c6a87c]" />
+        <p className="font-mono text-[11px] tracking-[0.06em] uppercase">
+          Inicializando motor Rivas Studio AI…
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0a0a0b] text-[#efece6]">
+      {/* Hidden shared import input for Filmstrip / Empty State */}
+      <input
+        ref={photoInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            handleImportPhotos(e.target.files);
+            e.target.value = "";
+          }
+        }}
+      />
+
+      <TopBar
+        projectName={project.name}
+        saveStatus={saveStatus}
+        viewMode={viewMode}
+        photoCount={project.photos.length}
+        hasActivePhoto={Boolean(activePhoto)}
+        onRenameProject={handleRenameProject}
+        onImportPhotos={handleImportPhotos}
+        onViewModeChange={setViewMode}
+        onOpenSync={() => setSyncOpen(true)}
+        onOpenExport={() => setExportOpen(true)}
+        onExportJson={handleExportJson}
+        onImportJson={handleImportJson}
+        onResetSamples={handleResetSamples}
+      />
+
+      {/* Main 3-column Studio Workspace */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <LayerStackPanel
+          layers={activePhoto?.layers ?? []}
+          selectedLayerId={selectedLayer?.id ?? null}
+          brush={brush}
+          hasActivePhoto={Boolean(activePhoto)}
+          onSelectLayer={handleSelectLayer}
+          onAddLayer={handleAddLayer}
+          onUpdateLayer={handleUpdateLayer}
+          onMoveLayer={handleMoveLayer}
+          onReorderLayers={handleReorderLayers}
+          onDuplicateLayer={handleDuplicateLayer}
+          onDeleteLayer={handleDeleteLayer}
+          onToggleMaskOverlay={handleToggleMaskOverlay}
+          onBrushChange={setBrush}
+          onMaskAction={handleMaskAction}
+        />
+
+        <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <CanvasViewport
+            photo={activePhoto}
+            viewMode={viewMode}
+            brush={brush}
+            splitPosition={splitPosition}
+            onSplitChange={setSplitPosition}
+            onHistogramUpdate={setHistogram}
+            onBrushStroke={handleBrushStroke}
+            onDropFiles={handleImportPhotos}
+            onLoadSamples={handleResetSamples}
+            onImportClick={() => photoInputRef.current?.click()}
+            providerLabel={provider.id}
+          />
+          <Filmstrip
+            photos={project.photos}
+            activePhotoId={activePhoto?.id ?? null}
+            onSelectPhoto={handleSelectPhoto}
+            onRemovePhoto={handleRemovePhoto}
+            onImportClick={() => photoInputRef.current?.click()}
+          />
+        </main>
+
+        <InspectorPanel
+          collapsed={inspectorCollapsed}
+          onToggleCollapse={() => setInspectorCollapsed((c) => !c)}
+          histogram={histogram}
+          layers={activePhoto?.layers ?? []}
+          selectedLayer={selectedLayer}
+          segmentingZone={segmentingZone}
+          providerId={provider.id}
+          onUpdateDevelop={handleUpdateDevelop}
+          onResetDevelop={handleResetDevelop}
+          onUpdateZoneParams={handleUpdateZoneParams}
+          onResetZone={handleResetZone}
+          onToggleZoneMaskOverlay={handleToggleZoneMaskOverlay}
+          onRunAutoSegment={handleRunAutoSegment}
+          onLinkOrCreateZoneLayer={handleLinkOrCreateZoneLayer}
+        />
+      </div>
+
+      <ExportModal
+        open={exportOpen}
+        photo={activePhoto}
+        exporting={exporting}
+        onClose={() => setExportOpen(false)}
+        onConfirm={handleConfirmExport}
+      />
+
+      <SyncModal
+        open={syncOpen}
+        sourceName={activePhoto?.name ?? ""}
+        targetCount={Math.max(0, project.photos.length - 1)}
+        syncing={syncing}
+        onClose={() => setSyncOpen(false)}
+        onConfirm={handleConfirmSync}
+      />
+
+      <ToastStack toasts={toasts} />
+    </div>
+  );
+}
