@@ -489,12 +489,12 @@ export function CanvasViewport({
       const touch = e.touches[0];
       if (!touch) return;
       if (isDraggingSplit && imageFrameRef.current) {
-        e.preventDefault();
+        if (e.cancelable) e.preventDefault();
         const rect = imageFrameRef.current.getBoundingClientRect();
         const next = clamp(((touch.clientX - rect.left) / rect.width) * 100, 0, 100);
         onSplitChange(next);
       } else if (isPainting) {
-        e.preventDefault();
+        if (e.cancelable) e.preventDefault();
         maybeEmitBrushStroke(touch.clientX, touch.clientY);
       }
     };
@@ -519,12 +519,23 @@ export function CanvasViewport({
     };
   }, [isDraggingSplit, isPanning, isPainting, maybeEmitBrushStroke, onSplitChange, setPan]);
 
-  const handleWheel = (e: React.WheelEvent) => {
-    if (!photo) return;
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.12 : 0.89;
-    setZoom((z) => clamp(Number((z * factor).toFixed(2)), 0.5, 4));
-  };
+  // Native non-passive wheel listener so zoom never triggers passive preventDefault errors
+  const hasPhoto = Boolean(photo);
+  useEffect(() => {
+    const stageEl = stageRef.current;
+    if (!stageEl || !hasPhoto) return;
+
+    const onWheel = (e: WheelEvent) => {
+      if (e.cancelable) e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.12 : 0.89;
+      setZoom((z) => clamp(Number((z * factor).toFixed(2)), 0.5, 4));
+    };
+
+    stageEl.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      stageEl.removeEventListener("wheel", onWheel);
+    };
+  }, [hasPhoto, setZoom]);
 
   const resetView = () => {
     setZoom(1);
@@ -624,7 +635,6 @@ export function CanvasViewport({
       {/* Main Interactive Stage */}
       <div
         ref={stageRef}
-        onWheel={handleWheel}
         onDragOver={(e) => {
           e.preventDefault();
           setIsDragOverFile(true);
@@ -648,6 +658,8 @@ export function CanvasViewport({
           }
         }}
         className={`c1-backdrop-grid relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-2 pb-12 pt-2 lg:px-5 lg:pb-14 lg:pt-4 ${
+          canBrushNow || zoom > 1 || isPanning ? "touch-none" : "touch-manipulation"
+        } ${
           spaceHeld || isPanning
             ? isPanning
               ? "cursor-grabbing"
@@ -887,7 +899,7 @@ export function CanvasViewport({
               onTouchStart={() => setHoldOriginal(true)}
               onTouchEnd={() => setHoldOriginal(false)}
               title="Mantén pulsado para ver el original sin editar"
-              className={`rounded-[7.5px] px-2 py-1 text-[11.5px] font-normal tracking-[-0.005em] transition-colors ${
+              className={`touch-none rounded-[7.5px] px-2 py-1 text-[11.5px] font-normal tracking-[-0.005em] transition-colors ${
                 holdOriginal
                   ? "bg-[#fc5f2b]/18 text-[#fc5f2b]"
                   : "text-[#a1a1aa] hover:bg-white/[0.06] hover:text-[#f4f4f5]"

@@ -161,7 +161,7 @@ export function PrecisionSlider({
             onCommit?.(defaultValue);
             notifyDrag?.(false);
           }}
-          className="c1-range relative z-10"
+          className="c1-range relative z-10 touch-pan-y"
         />
       </div>
     </div>
