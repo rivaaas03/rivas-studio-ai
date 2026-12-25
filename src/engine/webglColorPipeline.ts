@@ -212,7 +212,7 @@ function getCachedCurveLut(points: CurvesParams["rgb"]): Uint8Array {
   if (hit) return hit;
   const lut = buildCurveLut(points);
   webglCurveLutCache.set(key, lut);
-  if (webglCurveLutCache.size > 64) {
+  if (webglCurveLutCache.size > 32) {
     const first = webglCurveLutCache.keys().next().value;
     if (first) webglCurveLutCache.delete(first);
   }
@@ -551,4 +551,30 @@ export function runWebGLColorPass(params: WebGLColorPassParams): HTMLCanvasEleme
 
 export function isWebGL2Available(): boolean {
   return Boolean(getWebGLState());
+}
+
+/** Releases WebGL2 textures, program, VAO, context, and cached LUTs on unmount. */
+export function disposeWebGLColorPipeline(): void {
+  webglCurveLutCache.clear();
+  if (!cachedState) {
+    cachedState = undefined;
+    return;
+  }
+  const { gl, program, vao, imageTex, curveTex, lumaCurveTex, canvas, lost } =
+    cachedState;
+  cachedState = undefined;
+  if (!lost) {
+    try {
+      gl.deleteTexture(imageTex);
+      gl.deleteTexture(curveTex);
+      gl.deleteTexture(lumaCurveTex);
+      gl.deleteVertexArray(vao);
+      gl.deleteProgram(program);
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    } catch {
+      // Ignore context teardown errors during unmount
+    }
+  }
+  canvas.width = 0;
+  canvas.height = 0;
 }

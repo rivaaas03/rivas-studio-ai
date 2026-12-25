@@ -47,7 +47,9 @@ import {
 import { createDefaultCurves } from "@/engine/curveUtils";
 import { applyBrushDabToMask, fillMask, invertMask } from "@/engine/maskUtils";
 import {
+  clearSurgicalSkinMaskCache,
   generateSurgicalSkinMasks,
+  pruneSurgicalSkinMaskCache,
   segmentImageZone,
   setSegmentationProviderMode,
 } from "@/engine/segmentationEngine";
@@ -57,7 +59,12 @@ import {
   loadCustomPresets,
   saveCustomPresets,
 } from "@/engine/presets";
-import { exportRenderedPhoto } from "@/engine/renderEngine";
+import {
+  clearRenderCaches,
+  exportRenderedPhoto,
+  prefetchPhotoImage,
+  pruneRenderCaches,
+} from "@/engine/renderEngine";
 import { buildSampleProject } from "@/engine/sampleSession";
 import {
   clearStoredProject,
@@ -160,7 +167,8 @@ export function StudioEditor() {
   const maskHistoryRef = useRef<
     Map<string, { undo: string[]; redo: string[] }>
   >(new Map());
-  // Per-photo layer stack undo/redo snapshots (used by Generative Fill so Ctrl+Z removes/restores layers)
+  // Per-photo lightweight JSON adjustment & layer stack undo/redo snapshots (max 50 steps)
+  const MAX_HISTORY_STEPS = 50;
   const layerHistoryRef = useRef<
     Map<
       string,
@@ -170,9 +178,38 @@ export function StudioEditor() {
       }
     >
   >(new Map());
-  // Per-(layerId:inspectorMode) previous-state stacks for Anterior / Restaurar footer actions
+  const lastGlobalHistoryRef = useRef<{ photoId: string; ts: number } | null>(null);
+  // Tracks any blob: object URLs created inside /studio so they are strictly revoked
+  const blobUrlsRef = useRef<Set<string>>(new Set());
+  // Per-(layerId:inspectorMode) pure-JSON previous-state stacks (max 50 steps)
   const modeHistoryRef = useRef<Map<string, EditorLayer[]>>(new Map());
   const lastModePushRef = useRef<{ key: string; ts: number } | null>(null);
+
+  // Release all GPU/RAM caches, histories, and blob URLs on leaving /studio
+  useEffect(() => {
+    const maskHist = maskHistoryRef.current;
+    const layerHist = layerHistoryRef.current;
+    const modeHist = modeHistoryRef.current;
+    const blobs = blobUrlsRef.current;
+    const pendingZones = pendingZoneCreateRef.current;
+    return () => {
+      clearRenderCaches();
+      clearSurgicalSkinMaskCache();
+      maskHist.clear();
+      layerHist.clear();
+      modeHist.clear();
+      pendingZones.clear();
+      for (const url of blobs) {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {
+          // Ignore invalid blob URLs
+        }
+      }
+      blobs.clear();
+    };
+  }, []);
+
   const allPresets = useMemo(
     () => [...customPresets, ...BUILTIN_PRESETS],
     [customPresets]
@@ -248,7 +285,7 @@ export function StudioEditor() {
       } else {
         setSaveStatus("idle");
       }
-    }, 550);
+    }, 500);
     return () => {
       if (savingTimer !== null) window.clearTimeout(savingTimer);
       window.clearTimeout(timer);
@@ -262,6 +299,60 @@ export function StudioEditor() {
       null,
     [project]
   );
+
+  // Strict 3-photo neighbor window cache (active + prev + next) for instant navigation without RAM bloat
+  useEffect(() => {
+    if (!project || project.photos.length === 0) return;
+    const idx = project.photos.findIndex((p) => p.id === activePhoto?.id);
+    if (idx < 0) return;
+
+    const neighbors = [
+      project.photos[idx - 1],
+      project.photos[idx],
+      project.photos[idx + 1],
+    ].filter((p): p is PhotoAsset => Boolean(p));
+
+    const keepSrcs = new Set<string>();
+    const keepLayerIds = new Set<string>();
+    const keepMaskDataUrls = new Set<string>();
+
+    for (const p of neighbors) {
+      keepSrcs.add(p.src);
+      for (const l of p.layers) {
+        keepLayerIds.add(l.id);
+        if (l.aiFill?.imageDataUrl) keepSrcs.add(l.aiFill.imageDataUrl);
+        if (l.mask.dataUrl) keepMaskDataUrls.add(l.mask.dataUrl);
+      }
+    }
+
+    pruneRenderCaches(keepSrcs, keepLayerIds, keepMaskDataUrls);
+    pruneSurgicalSkinMaskCache(keepSrcs);
+
+    // Gently warm prev/next images during browser idle time so arrow navigation feels instant
+    const adjacent = [project.photos[idx - 1], project.photos[idx + 1]].filter(
+      (p): p is PhotoAsset => Boolean(p)
+    );
+    if (adjacent.length === 0) return;
+
+    const runPrefetch = () => {
+      for (const adj of adjacent) {
+        prefetchPhotoImage(adj.src);
+      }
+    };
+
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === "function") {
+      const idleId = win.requestIdleCallback(runPrefetch, { timeout: 600 });
+      return () => {
+        win.cancelIdleCallback?.(idleId);
+      };
+    }
+    const t = window.setTimeout(runPrefetch, 120);
+    return () => window.clearTimeout(t);
+  }, [activePhoto?.id, project]);
 
   const selectedLayer = useMemo(() => {
     if (!activePhoto) return null;
@@ -315,9 +406,9 @@ export function StudioEditor() {
     };
   }, [activePhoto, previewPreset]);
 
-  // Update helper scoped to active photo
+  // Update helper scoped to active photo (automatically records throttled 50-step lightweight JSON undo history)
   const updateActivePhoto = useCallback(
-    (updater: (photo: PhotoAsset) => PhotoAsset) => {
+    (updater: (photo: PhotoAsset) => PhotoAsset, recordHistory = true) => {
       setProject((prev) => {
         if (!prev) return prev;
         const targetId = prev.activePhotoId ?? prev.photos[0]?.id;
@@ -325,11 +416,46 @@ export function StudioEditor() {
         return {
           ...prev,
           updatedAt: new Date().toISOString(),
-          photos: prev.photos.map((p) =>
-            p.id === targetId
-              ? { ...updater(p), updatedAt: new Date().toISOString() }
-              : p
-          ),
+          photos: prev.photos.map((p) => {
+            if (p.id !== targetId) return p;
+            const nextPhoto = updater(p);
+            if (recordHistory && nextPhoto.layers !== p.layers) {
+              const now = performance.now();
+              const last = lastGlobalHistoryRef.current;
+              if (!last || last.photoId !== p.id || now - last.ts > 650) {
+                const entry = layerHistoryRef.current.get(p.id) ?? {
+                  undo: [],
+                  redo: [],
+                };
+                const snapLayers = p.layers.map((l) => ({
+                  ...l,
+                  develop: { ...l.develop },
+                  curves: cloneCurves(l.curves),
+                  colorWheels: cloneColorWheels(l.colorWheels),
+                  colorEditor: cloneColorEditor(l.colorEditor),
+                  detail: { ...DEFAULT_DETAIL, ...(l.detail ?? {}) },
+                  effects: { ...DEFAULT_EFFECTS, ...(l.effects ?? {}) },
+                  zoneParams: {
+                    skin: { ...l.zoneParams.skin },
+                    eyes: { ...l.zoneParams.eyes },
+                    clothing: { ...l.zoneParams.clothing },
+                    background: { ...l.zoneParams.background },
+                  },
+                  // Keep mask.dataUrl and aiFill.imageDataUrl strictly as immutable string refs
+                  mask: { ...l.mask },
+                  aiFill: l.aiFill ? l.aiFill : undefined,
+                }));
+                entry.undo = [
+                  ...entry.undo.slice(-(MAX_HISTORY_STEPS - 1)),
+                  { layers: snapLayers, selectedLayerId: p.selectedLayerId },
+                ];
+                entry.redo = [];
+                layerHistoryRef.current.set(p.id, entry);
+              }
+              lastGlobalHistoryRef.current = { photoId: p.id, ts: now };
+            }
+            return { ...nextPhoto, updatedAt: new Date().toISOString() };
+          }),
         };
       });
     },
@@ -361,6 +487,26 @@ export function StudioEditor() {
     (photoId: string) => {
       setProject((prev) => {
         if (!prev) return prev;
+        const removed = prev.photos.find((p) => p.id === photoId);
+        if (removed) {
+          if (removed.src.startsWith("blob:")) {
+            try {
+              URL.revokeObjectURL(removed.src);
+            } catch {
+              // Ignore
+            }
+            blobUrlsRef.current.delete(removed.src);
+          }
+          layerHistoryRef.current.delete(photoId);
+          for (const l of removed.layers) {
+            maskHistoryRef.current.delete(l.id);
+            for (const key of modeHistoryRef.current.keys()) {
+              if (key.startsWith(`${l.id}:`)) {
+                modeHistoryRef.current.delete(key);
+              }
+            }
+          }
+        }
         const nextPhotos = prev.photos.filter((p) => p.id !== photoId);
         const nextActive =
           prev.activePhotoId === photoId ? nextPhotos[0]?.id ?? null : prev.activePhotoId;
@@ -683,6 +829,9 @@ export function StudioEditor() {
         clothing: { ...l.zoneParams.clothing },
         background: { ...l.zoneParams.background },
       },
+      // Keep mask.dataUrl and aiFill.imageDataUrl strictly as immutable string references (never copied)
+      mask: { ...l.mask },
+      aiFill: l.aiFill ? l.aiFill : undefined,
     };
   }, []);
 
@@ -702,7 +851,11 @@ export function StudioEditor() {
       }
       lastModePushRef.current = { key, ts: now };
       const stack = modeHistoryRef.current.get(key) ?? [];
-      const nextStack = [...stack.slice(-15), cloneLayerSnapshot(layer)];
+      // Store pure JSON adjustments only (strip binary aiFill & mask.dataUrl from mode undo history)
+      const jsonOnly = cloneLayerSnapshot(layer);
+      jsonOnly.aiFill = undefined;
+      jsonOnly.mask = { ...jsonOnly.mask, dataUrl: "" };
+      const nextStack = [...stack.slice(-(MAX_HISTORY_STEPS - 1)), jsonOnly];
       modeHistoryRef.current.set(key, nextStack);
       setModeHistoryMeta((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
     },
@@ -1691,7 +1844,7 @@ export function StudioEditor() {
   const pushLayerStackSnapshot = useCallback((photo: PhotoAsset) => {
     const entry = layerHistoryRef.current.get(photo.id) ?? { undo: [], redo: [] };
     entry.undo = [
-      ...entry.undo.slice(-15),
+      ...entry.undo.slice(-(MAX_HISTORY_STEPS - 1)),
       {
         layers: photo.layers.map(cloneLayerSnapshot),
         selectedLayerId: photo.selectedLayerId,
@@ -1708,19 +1861,23 @@ export function StudioEditor() {
     const prev = entry.undo[entry.undo.length - 1];
     entry.undo = entry.undo.slice(0, -1);
     entry.redo = [
-      ...entry.redo.slice(-15),
+      ...entry.redo.slice(-(MAX_HISTORY_STEPS - 1)),
       {
         layers: activePhoto.layers.map(cloneLayerSnapshot),
         selectedLayerId: activePhoto.selectedLayerId,
       },
     ];
     layerHistoryRef.current.set(activePhoto.id, entry);
-    updateActivePhoto((p) => ({
-      ...p,
-      layers: prev.layers.map(cloneLayerSnapshot),
-      selectedLayerId: prev.selectedLayerId,
-    }));
-    pushToast("Capa deshecha.", "info");
+    lastGlobalHistoryRef.current = null;
+    updateActivePhoto(
+      (p) => ({
+        ...p,
+        layers: prev.layers.map(cloneLayerSnapshot),
+        selectedLayerId: prev.selectedLayerId,
+      }),
+      false
+    );
+    pushToast("Deshecho.", "info");
     return true;
   }, [activePhoto, cloneLayerSnapshot, pushToast, updateActivePhoto]);
 
@@ -1731,19 +1888,23 @@ export function StudioEditor() {
     const next = entry.redo[entry.redo.length - 1];
     entry.redo = entry.redo.slice(0, -1);
     entry.undo = [
-      ...entry.undo.slice(-15),
+      ...entry.undo.slice(-(MAX_HISTORY_STEPS - 1)),
       {
         layers: activePhoto.layers.map(cloneLayerSnapshot),
         selectedLayerId: activePhoto.selectedLayerId,
       },
     ];
     layerHistoryRef.current.set(activePhoto.id, entry);
-    updateActivePhoto((p) => ({
-      ...p,
-      layers: next.layers.map(cloneLayerSnapshot),
-      selectedLayerId: next.selectedLayerId,
-    }));
-    pushToast("Capa rehecha.", "info");
+    lastGlobalHistoryRef.current = null;
+    updateActivePhoto(
+      (p) => ({
+        ...p,
+        layers: next.layers.map(cloneLayerSnapshot),
+        selectedLayerId: next.selectedLayerId,
+      }),
+      false
+    );
+    pushToast("Rehecho.", "info");
     return true;
   }, [activePhoto, cloneLayerSnapshot, pushToast, updateActivePhoto]);
 
@@ -2033,10 +2194,22 @@ export function StudioEditor() {
   // Useful studio keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const target = e.target;
+      const isRangeInput =
+        target instanceof HTMLInputElement && target.type === "range";
+      const isTypingTarget =
+        (target instanceof HTMLInputElement && target.type !== "range") ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement;
+      if (isTypingTarget) {
+        return;
+      }
+      // Keep ArrowLeft/ArrowRight native on focused range sliders for fine value nudging
       if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement
+        isRangeInput &&
+        (e.key === "ArrowLeft" || e.key === "ArrowRight") &&
+        !e.ctrlKey &&
+        !e.metaKey
       ) {
         return;
       }
@@ -2090,6 +2263,27 @@ export function StudioEditor() {
         }
         return;
       }
+      if (
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        (e.key === "ArrowLeft" || e.key === "ArrowRight") &&
+        project &&
+        project.photos.length > 1 &&
+        !pasteModal.open &&
+        !syncOpen &&
+        !exportOpen
+      ) {
+        const idx = project.photos.findIndex((p) => p.id === activePhoto?.id);
+        if (idx >= 0) {
+          const nextIdx = e.key === "ArrowRight" ? idx + 1 : idx - 1;
+          if (nextIdx >= 0 && nextIdx < project.photos.length) {
+            e.preventDefault();
+            handleSelectPhoto(project.photos[nextIdx].id, false);
+          }
+        }
+        return;
+      }
       if (e.key.toLowerCase() === "b" && selectedLayer) {
         setBrush((b) => ({ ...b, active: !b.active }));
       } else if (e.key.toLowerCase() === "m" && selectedLayer) {
@@ -2102,13 +2296,18 @@ export function StudioEditor() {
     activePhoto,
     brush.active,
     clipboardAdj,
+    exportOpen,
     handleRedoLayerStack,
     handleRedoMask,
+    handleSelectPhoto,
     handleToggleActiveMaskOverlay,
     handleUndoLayerStack,
     handleUndoMask,
+    pasteModal.open,
+    project,
     pushToast,
     selectedLayer,
+    syncOpen,
   ]);
 
   const EMPTY_LAYERS = useMemo<EditorLayer[]>(() => [], []);

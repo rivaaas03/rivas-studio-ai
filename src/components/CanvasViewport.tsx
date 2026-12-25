@@ -97,6 +97,8 @@ export function CanvasViewport({
   }, [onHistogramUpdate]);
 
   const [holdOriginal, setHoldOriginal] = useState(false);
+  const [toggleOriginal, setToggleOriginal] = useState(false);
+  const showOriginal = holdOriginal || toggleOriginal;
 
   const [rendering, setRendering] = useState(false);
   const [renderedSize, setRenderedSize] = useState<{ w: number; h: number }>({
@@ -167,7 +169,7 @@ export function CanvasViewport({
   // Track Spacebar (pan) and Q / \ (hold to compare Original without losing zoom/pan)
   useEffect(() => {
     const isTypingTarget = (target: EventTarget | null) =>
-      target instanceof HTMLInputElement ||
+      (target instanceof HTMLInputElement && target.type !== "range") ||
       target instanceof HTMLTextAreaElement ||
       target instanceof HTMLSelectElement;
 
@@ -176,12 +178,11 @@ export function CanvasViewport({
       if (e.code === "Space") {
         e.preventDefault();
         setSpaceHeld(true);
-      } else if (
-        !e.metaKey &&
-        !e.ctrlKey &&
-        !e.altKey &&
-        (e.key.toLowerCase() === "q" || e.key === "\\")
-      ) {
+      } else if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key === "\\") {
+        if (e.repeat) return;
+        e.preventDefault();
+        setToggleOriginal((prev) => !prev);
+      } else if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "q") {
         e.preventDefault();
         setHoldOriginal(true);
       }
@@ -190,7 +191,7 @@ export function CanvasViewport({
       if (e.code === "Space") {
         setSpaceHeld(false);
         setIsPanning(false);
-      } else if (e.key.toLowerCase() === "q" || e.key === "\\") {
+      } else if (e.key.toLowerCase() === "q") {
         setHoldOriginal(false);
       }
     };
@@ -789,7 +790,7 @@ export function CanvasViewport({
                 ref={clippingCanvasRef}
                 aria-hidden="true"
                 className={`pointer-events-none absolute inset-0 block h-full w-full object-contain ${
-                  (showShadowClipping || showHighlightClipping) && !holdOriginal
+                  (showShadowClipping || showHighlightClipping) && !showOriginal
                     ? "opacity-100"
                     : "opacity-0"
                 }`}
@@ -799,14 +800,14 @@ export function CanvasViewport({
                 }}
               />
 
-              {/* Before (untouched RAW clipped to left side in split mode or full when holding Antes) */}
+              {/* Before (untouched RAW clipped to left side in split mode or full when comparing Antes) */}
               <canvas
                 ref={beforeCanvasRef}
                 className={`pointer-events-none absolute inset-0 block h-full w-full object-contain ${
-                  holdOriginal || viewMode === "split" ? "opacity-100" : "opacity-0"
+                  showOriginal || viewMode === "split" ? "opacity-100" : "opacity-0"
                 }`}
                 style={{
-                  clipPath: holdOriginal
+                  clipPath: showOriginal
                     ? undefined
                     : viewMode === "split"
                       ? `inset(0 ${100 - splitPosition}% 0 0)`
@@ -815,7 +816,7 @@ export function CanvasViewport({
               />
 
               {/* Split comparator handle */}
-              {viewMode === "split" && !holdOriginal && (
+              {viewMode === "split" && !showOriginal && (
                 <>
                   <div
                     className="pointer-events-none absolute inset-y-0 z-10 w-[1px] bg-white/75"
@@ -850,9 +851,9 @@ export function CanvasViewport({
                 </>
               )}
 
-              {holdOriginal && (
+              {showOriginal && (
                 <span className="pointer-events-none absolute left-2.5 top-2 z-20 font-mono text-[11px] font-normal tracking-[-0.006em] text-[#f4f4f5] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
-                  Original
+                  Original{toggleOriginal ? " (\\)" : ""}
                 </span>
               )}
 
@@ -919,14 +920,10 @@ export function CanvasViewport({
             <button
               type="button"
               id="btn-hold-before"
-              onMouseDown={() => setHoldOriginal(true)}
-              onMouseUp={() => setHoldOriginal(false)}
-              onMouseLeave={() => setHoldOriginal(false)}
-              onTouchStart={() => setHoldOriginal(true)}
-              onTouchEnd={() => setHoldOriginal(false)}
-              title="Mantén pulsado para ver el original sin editar"
+              onClick={() => setToggleOriginal((prev) => !prev)}
+              title="Alternar Antes / Después (tecla \ o mantener Q)"
               className={`touch-none rounded-[7.5px] px-2 py-1 text-[11.5px] font-normal tracking-[-0.005em] transition-colors ${
-                holdOriginal
+                showOriginal
                   ? "bg-[#fc5f2b]/18 text-[#fc5f2b]"
                   : "text-[#a1a1aa] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
               }`}

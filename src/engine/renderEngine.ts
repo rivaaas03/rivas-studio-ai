@@ -25,7 +25,10 @@ import { wheelValueToChromaOffset } from "./colorWheelUtils";
 import { buildCurveLut, isIdentityCurve } from "./curveUtils";
 import { refineGrayscaleMaskCanvas } from "./maskUtils";
 import { getSamplePortraitAnchors } from "./segmentationEngine";
-import { runWebGLColorPass } from "./webglColorPipeline";
+import {
+  disposeWebGLColorPipeline,
+  runWebGLColorPass,
+} from "./webglColorPipeline";
 import {
   computeHistogramInWorker,
   refineMaskInWorker,
@@ -44,36 +47,61 @@ function createCachedSurface(width: number, height: number): CachedCanvasSurface
   return c;
 }
 
-const maskAlphaCache = new Map<string, { key: string; canvas: CachedCanvasSurface }>();
+function releaseSurface(surface: CachedCanvasSurface): void {
+  try {
+    surface.width = 0;
+    surface.height = 0;
+  } catch {
+    // Ignore detached surface errors
+  }
+}
+
+const maskAlphaCache = new Map<
+  string,
+  { layerId: string; key: string; canvas: CachedCanvasSurface }
+>();
 const maskImageCache = new Map<string, HTMLImageElement>();
 const imageCache = new Map<string, HTMLImageElement>();
 const proxySourceCache = new Map<
   string,
-  { width: number; height: number; surface: CachedCanvasSurface }
+  { src: string; width: number; height: number; surface: CachedCanvasSurface }
 >();
 
 async function getCachedImage(src: string): Promise<HTMLImageElement> {
   const existing = imageCache.get(src);
   if (existing && existing.complete && existing.naturalWidth > 0) {
+    // Touch key to approximate LRU order
+    imageCache.delete(src);
+    imageCache.set(src, existing);
     return existing;
   }
   const img = await loadImageElement(src);
   imageCache.set(src, img);
-  if (imageCache.size > 24) {
+  if (imageCache.size > 8) {
     const firstKey = imageCache.keys().next().value;
     if (firstKey) imageCache.delete(firstKey);
   }
   return img;
 }
 
+/** Silently warms up an adjacent photo (prev/next) into the bounded image cache. */
+export function prefetchPhotoImage(src: string): void {
+  if (!src || imageCache.has(src)) return;
+  void getCachedImage(src).catch(() => {
+    // Best-effort prefetch; ignore failures
+  });
+}
+
 async function getCachedMaskImage(dataUrl: string): Promise<HTMLImageElement> {
   const existing = maskImageCache.get(dataUrl);
   if (existing && existing.complete && existing.naturalWidth > 0) {
+    maskImageCache.delete(dataUrl);
+    maskImageCache.set(dataUrl, existing);
     return existing;
   }
   const img = await loadImageElement(dataUrl);
   maskImageCache.set(dataUrl, img);
-  if (maskImageCache.size > 48) {
+  if (maskImageCache.size > 24) {
     const firstKey = maskImageCache.keys().next().value;
     if (firstKey) maskImageCache.delete(firstKey);
   }
@@ -97,6 +125,9 @@ function getOrBuildProxySource(
   if (cached && cached.width === targetW && cached.height === targetH) {
     return cached.surface;
   }
+  if (cached) {
+    releaseSurface(cached.surface);
+  }
   const surface = createCachedSurface(targetW, targetH);
   const pctx = surface.getContext("2d") as
     | CanvasRenderingContext2D
@@ -106,10 +137,14 @@ function getOrBuildProxySource(
   pctx.clearRect(0, 0, targetW, targetH);
   pctx.drawImage(img, 0, 0, targetW, targetH);
 
-  proxySourceCache.set(key, { width: targetW, height: targetH, surface });
-  if (proxySourceCache.size > 12) {
+  proxySourceCache.set(key, { src, width: targetW, height: targetH, surface });
+  if (proxySourceCache.size > 3) {
     const firstKey = proxySourceCache.keys().next().value;
-    if (firstKey) proxySourceCache.delete(firstKey);
+    if (firstKey) {
+      const old = proxySourceCache.get(firstKey);
+      if (old) releaseSurface(old.surface);
+      proxySourceCache.delete(firstKey);
+    }
   }
   return surface;
 }
@@ -193,14 +228,22 @@ async function getMaskAlphaCanvas(
     fallback.width = mw;
     fallback.height = mh;
     fallback.getContext("2d")?.putImageData(finalData, 0, 0);
-    maskAlphaCache.set(cacheKey, { key: stateKey, canvas: fallback });
+    const prev = maskAlphaCache.get(cacheKey);
+    if (prev) releaseSurface(prev.canvas);
+    maskAlphaCache.set(cacheKey, { layerId, key: stateKey, canvas: fallback });
     return fallback;
   }
 
-  maskAlphaCache.set(cacheKey, { key: stateKey, canvas: cachedSurface });
-  if (maskAlphaCache.size > 48) {
+  const prev = maskAlphaCache.get(cacheKey);
+  if (prev) releaseSurface(prev.canvas);
+  maskAlphaCache.set(cacheKey, { layerId, key: stateKey, canvas: cachedSurface });
+  if (maskAlphaCache.size > 24) {
     const firstKey = maskAlphaCache.keys().next().value;
-    if (firstKey) maskAlphaCache.delete(firstKey);
+    if (firstKey) {
+      const old = maskAlphaCache.get(firstKey);
+      if (old) releaseSurface(old.canvas);
+      maskAlphaCache.delete(firstKey);
+    }
   }
   return cachedSurface;
 }
@@ -333,7 +376,7 @@ function getDevelopLuts(develop: DevelopParams) {
     canUsePureChannelLuts,
   };
   developLutCache.set(key, entry);
-  if (developLutCache.size > 64) {
+  if (developLutCache.size > 32) {
     const first = developLutCache.keys().next().value;
     if (first) developLutCache.delete(first);
   }
@@ -434,7 +477,7 @@ function getCachedCurveLut2d(points: CurvesParams["rgb"]): Uint8Array {
   if (hit) return hit;
   const lut = buildCurveLut(points);
   cachedCurveLuts.set(key, lut);
-  if (cachedCurveLuts.size > 64) {
+  if (cachedCurveLuts.size > 32) {
     const first = cachedCurveLuts.keys().next().value;
     if (first) cachedCurveLuts.delete(first);
   }
@@ -1272,7 +1315,7 @@ export interface RenderResultOptions {
 let sharedOutputImageData: ImageData | null = null;
 const sourcePixelsCache = new Map<
   string,
-  { width: number; height: number; data: Uint8ClampedArray }
+  { src: string; width: number; height: number; data: Uint8ClampedArray }
 >();
 
 function getReusableImageData(
@@ -1579,12 +1622,13 @@ export async function renderPhotoToCanvas(
             if (!cachedSrc || cachedSrc.width !== targetW || cachedSrc.height !== targetH) {
               const snap = workCtx.getImageData(0, 0, targetW, targetH);
               cachedSrc = {
+                src: photo.src,
                 width: targetW,
                 height: targetH,
                 data: new Uint8ClampedArray(snap.data),
               };
               sourcePixelsCache.set(srcKey, cachedSrc);
-              if (sourcePixelsCache.size > 6) {
+              if (sourcePixelsCache.size > 3) {
                 const first = sourcePixelsCache.keys().next().value;
                 if (first) sourcePixelsCache.delete(first);
               }
@@ -1905,15 +1949,64 @@ export async function exportRenderedPhoto(
   return exportCanvas.toDataURL(format, quality);
 }
 
+/**
+ * Keeps only resources belonging to the active neighbor window (current + prev + next).
+ * Releases evicted OffscreenCanvas/HTMLCanvasElement backing stores immediately.
+ */
+export function pruneRenderCaches(
+  keepSrcs: Set<string>,
+  keepLayerIds?: Set<string>,
+  keepMaskDataUrls?: Set<string>
+): void {
+  for (const key of imageCache.keys()) {
+    if (!keepSrcs.has(key)) {
+      imageCache.delete(key);
+    }
+  }
+  for (const [key, entry] of proxySourceCache.entries()) {
+    if (!keepSrcs.has(entry.src)) {
+      releaseSurface(entry.surface);
+      proxySourceCache.delete(key);
+    }
+  }
+  for (const [key, entry] of sourcePixelsCache.entries()) {
+    if (!keepSrcs.has(entry.src)) {
+      sourcePixelsCache.delete(key);
+    }
+  }
+  if (keepLayerIds) {
+    for (const [key, entry] of maskAlphaCache.entries()) {
+      if (!keepLayerIds.has(entry.layerId)) {
+        releaseSurface(entry.canvas);
+        maskAlphaCache.delete(key);
+      }
+    }
+  }
+  if (keepMaskDataUrls) {
+    for (const key of maskImageCache.keys()) {
+      if (!keepMaskDataUrls.has(key)) {
+        maskImageCache.delete(key);
+      }
+    }
+  }
+}
+
 export function clearRenderCaches(): void {
+  for (const entry of maskAlphaCache.values()) {
+    releaseSurface(entry.canvas);
+  }
   maskAlphaCache.clear();
   maskImageCache.clear();
   imageCache.clear();
+  for (const entry of proxySourceCache.values()) {
+    releaseSurface(entry.surface);
+  }
   proxySourceCache.clear();
   developLutCache.clear();
   cachedCurveLuts.clear();
   sourcePixelsCache.clear();
   sharedOutputImageData = null;
+  disposeWebGLColorPipeline();
 }
 
 export type LayerListHelper = EditorLayer[];

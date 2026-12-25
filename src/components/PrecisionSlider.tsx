@@ -100,7 +100,13 @@ export function PrecisionSlider({
             </button>
           )}
           <span
-            className={`font-mono text-[11px] font-normal leading-none tracking-[-0.006em] tabular-nums ${
+            onDoubleClick={() => {
+              onChange(defaultValue);
+              onCommit?.(defaultValue);
+              notifyDrag?.(false);
+            }}
+            title={`Doble clic para restablecer (${defaultValue})`}
+            className={`cursor-default font-mono text-[11px] font-normal leading-none tracking-[-0.006em] tabular-nums ${
               isModified ? "text-[#fc5f2b]" : "text-[#71717a]"
             }`}
           >

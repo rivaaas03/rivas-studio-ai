@@ -1151,9 +1151,12 @@ export async function segmentImageZone(
   return activeProvider.segmentZone(imageSrc, zone, options);
 }
 
-// In-memory cache of paired surgical skin + protection masks (FIFO capped at 12 entries)
-const MAX_SURGICAL_CACHE = 12;
-const surgicalSkinMaskCache = new Map<string, SurgicalSkinMasksResult>();
+// In-memory cache of paired surgical skin + protection masks (FIFO capped at 6 entries)
+const MAX_SURGICAL_CACHE = 6;
+const surgicalSkinMaskCache = new Map<
+  string,
+  { src: string; result: SurgicalSkinMasksResult }
+>();
 
 function makeSurgicalCacheKey(
   imageSrc: string,
@@ -1182,10 +1185,10 @@ export async function generateSurgicalSkinMasks(
   const cached = surgicalSkinMaskCache.get(key);
   if (cached) {
     return {
-      ...cached,
-      skinMask: { ...cached.skinMask },
-      protectionMask: { ...cached.protectionMask },
-      compositeMask: { ...cached.compositeMask },
+      ...cached.result,
+      skinMask: { ...cached.result.skinMask },
+      protectionMask: { ...cached.result.protectionMask },
+      compositeMask: { ...cached.result.compositeMask },
     };
   }
 
@@ -1197,7 +1200,7 @@ export async function generateSurgicalSkinMasks(
     const oldestKey = surgicalSkinMaskCache.keys().next().value;
     if (oldestKey) surgicalSkinMaskCache.delete(oldestKey);
   }
-  surgicalSkinMaskCache.set(key, result);
+  surgicalSkinMaskCache.set(key, { src: imageSrc, result });
 
   return {
     ...result,
@@ -1205,6 +1208,20 @@ export async function generateSurgicalSkinMasks(
     protectionMask: { ...result.protectionMask },
     compositeMask: { ...result.compositeMask },
   };
+}
+
+/** Evicts surgical skin masks belonging to photos outside the active neighbor window. */
+export function pruneSurgicalSkinMaskCache(keepSrcs: Set<string>): void {
+  for (const [key, entry] of surgicalSkinMaskCache.entries()) {
+    if (!keepSrcs.has(entry.src)) {
+      surgicalSkinMaskCache.delete(key);
+    }
+  }
+}
+
+/** Clears all cached surgical skin masks on unmount. */
+export function clearSurgicalSkinMaskCache(): void {
+  surgicalSkinMaskCache.clear();
 }
 
 /** Returns anchor positions for eye catchlights / background vignette centering */
