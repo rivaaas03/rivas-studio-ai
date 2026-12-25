@@ -113,6 +113,8 @@ interface InspectorPanelProps {
   onRunAutoSegment: (zone: ZoneId) => void;
   onLinkOrCreateZoneLayer: (zone: ZoneId) => void;
   onSplitSkinLayers: () => void;
+  skinRetouchLoading?: boolean;
+  onRunAiSkinRetouch?: () => void;
 }
 
 const MODE_TABS: {
@@ -182,6 +184,8 @@ export const InspectorPanel = React.memo(function InspectorPanel({
   onRunAutoSegment,
   onLinkOrCreateZoneLayer,
   onSplitSkinLayers,
+  skinRetouchLoading = false,
+  onRunAiSkinRetouch,
 }: InspectorPanelProps) {
   const notifyDrag = useContext(StudioInteractionContext);
   const [curvesOpen, setCurvesOpen] = useState(true);
@@ -837,16 +841,41 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                               />
                             </div>
 
-                            <button
-                              type="button"
-                              id="btn-split-skin-layers"
-                              onClick={onSplitSkinLayers}
-                              title="Crea 3 capas separadas en el stack: Limpieza, Suavidad (HF/LF) y Matizador"
-                              className="flex w-full items-center justify-center gap-1.5 rounded-[7.5px] border border-white/[0.08] bg-[#18181b] py-1.5 text-[11px] font-normal text-[#e4e4e7] transition-colors hover:border-[#fc5f2b]/55 hover:text-[#fc5f2b]"
-                            >
-                              <Layers className="h-3 w-3 text-[#fc5f2b]" />
-                              <span>Separar en 3 capas</span>
-                            </button>
+                            <div className="flex flex-col gap-1.5">
+                              {onRunAiSkinRetouch && (
+                                <button
+                                  type="button"
+                                  id="btn-ai-skin-retouch"
+                                  disabled={skinRetouchLoading}
+                                  onClick={onRunAiSkinRetouch}
+                                  title="Retoca la piel bajo demanda con fal.ai y crea la capa 'Piel — IA' al 70% sobre Revelado Base"
+                                  className="studio-press flex w-full items-center justify-center gap-1.5 rounded-[7.5px] border border-[#fc5f2b]/50 bg-[#fc5f2b]/14 py-1.5 text-[11px] font-medium text-[#fc5f2b] transition-colors hover:bg-[#fc5f2b]/22 disabled:cursor-not-allowed disabled:opacity-55"
+                                >
+                                  {skinRetouchLoading ? (
+                                    <>
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                      <span>Procesando...</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Sparkles className="h-3 w-3" />
+                                      <span>Retocar piel (IA)</span>
+                                    </>
+                                  )}
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                id="btn-split-skin-layers"
+                                onClick={onSplitSkinLayers}
+                                title="Crea 3 capas separadas en el stack: Limpieza, Suavidad (HF/LF) y Matizador"
+                                className="flex w-full items-center justify-center gap-1.5 rounded-[7.5px] border border-white/[0.08] bg-[#18181b] py-1.5 text-[11px] font-normal text-[#e4e4e7] transition-colors hover:border-[#fc5f2b]/55 hover:text-[#fc5f2b]"
+                              >
+                                <Layers className="h-3 w-3 text-[#fc5f2b]" />
+                                <span>Separar en 3 capas</span>
+                              </button>
+                            </div>
                           </>
                         )}
 

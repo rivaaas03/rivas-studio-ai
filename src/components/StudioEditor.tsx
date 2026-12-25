@@ -140,6 +140,7 @@ export function StudioEditor() {
   const [genFillLoading, setGenFillLoading] = useState(false);
   const [genFillError, setGenFillError] = useState<string | null>(null);
   const [genFillDismissed, setGenFillDismissed] = useState(false);
+  const [skinRetouchLoading, setSkinRetouchLoading] = useState(false);
 
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const activeProviderId =
@@ -1852,6 +1853,109 @@ export function StudioEditor() {
     ]
   );
 
+  // On-demand fal.ai AI Skin Retouch (mounts non-destructive 'Piel — IA' layer at 70% above Revelado Base)
+  const handleRunAiSkinRetouch = useCallback(async () => {
+    if (!activePhoto || skinRetouchLoading) return;
+    setSkinRetouchLoading(true);
+    try {
+      // Export clean current composite up to 1280px (no ruby-red mask overlays)
+      const imageDataUrl = await exportRenderedPhoto(
+        activePhoto,
+        "image/jpeg",
+        0.9,
+        1280
+      );
+
+      const res = await fetch("/api/ai-skin-retouch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageDataUrl, intensity: 75 }),
+      });
+
+      const rawText = await res.text();
+      let payload: { imageDataUrl?: string; model?: string; error?: string } = {};
+      try {
+        payload = JSON.parse(rawText) as typeof payload;
+      } catch {
+        payload = {};
+      }
+
+      if (!res.ok || !payload.imageDataUrl) {
+        pushToast(
+          payload.error ||
+            `No se pudo retocar la piel con fal.ai (HTTP ${res.status}).`,
+          "error"
+        );
+        return;
+      }
+
+      // Reuse existing skin mask if present; otherwise segment skin automatically
+      const existingSkinMask = [...activePhoto.layers]
+        .reverse()
+        .find((l) => l.type === "skin" && l.mask.dataUrl)?.mask;
+
+      let skinMask = existingSkinMask;
+      if (!skinMask) {
+        const seg = await segmentImageZone(activePhoto.src, "skin", {
+          sampleKey: activePhoto.sampleKey,
+          resolution: 256,
+        });
+        skinMask = seg.mask;
+      }
+
+      // Snapshot layer stack so Ctrl/Cmd+Z cleanly removes/restores 'Piel — IA'
+      pushLayerStackSnapshot(activePhoto);
+
+      const newLayer = createDefaultLayer("ai-fill", {
+        name: "Piel — IA",
+        opacity: 70,
+        blendMode: "normal",
+        aiFill: {
+          prompt: "Retoque de piel profesional (fal.ai)",
+          imageDataUrl: payload.imageDataUrl,
+          model: payload.model,
+          createdAt: new Date().toISOString(),
+        },
+        mask: {
+          ...skinMask,
+          enabled: true,
+          overlayVisible: false,
+          zone: "skin",
+          feather: Math.max(12, skinMask.feather ?? 0),
+          revision: skinMask.revision + 1,
+        },
+      });
+
+      updateActivePhoto((p) => {
+        const nextLayers = [...p.layers];
+        // Place directly above 'Revelado Base' (bottom unmasked color layer), or index 1
+        const baseIdx = nextLayers.findIndex(
+          (l) => l.type === "color" && !(l.mask.enabled && l.mask.dataUrl)
+        );
+        const insertAt = baseIdx >= 0 ? baseIdx + 1 : Math.min(1, nextLayers.length);
+        nextLayers.splice(insertAt, 0, newLayer);
+        return {
+          ...p,
+          layers: nextLayers,
+          selectedLayerId: newLayer.id,
+        };
+      });
+
+      pushToast("Capa \"Piel — IA\" (70%) añadida. Ctrl+Z para deshacer.", "success");
+    } catch (err) {
+      console.error(err);
+      pushToast("Error de conexión al retocar piel con fal.ai.", "error");
+    } finally {
+      setSkinRetouchLoading(false);
+    }
+  }, [
+    activePhoto,
+    pushLayerStackSnapshot,
+    pushToast,
+    skinRetouchLoading,
+    updateActivePhoto,
+  ]);
+
   // Useful studio keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -2243,6 +2347,8 @@ export function StudioEditor() {
             onRunAutoSegment={handleRunAutoSegment}
             onLinkOrCreateZoneLayer={handleLinkOrCreateZoneLayer}
             onSplitSkinLayers={handleSplitSkinLayers}
+            skinRetouchLoading={skinRetouchLoading}
+            onRunAiSkinRetouch={handleRunAiSkinRetouch}
           />
         </div>
       </div>
