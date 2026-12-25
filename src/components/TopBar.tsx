@@ -10,13 +10,16 @@ import {
   Home,
   ImagePlus,
   LayoutGrid,
+  LogOut,
   MoreHorizontal,
   Pencil,
   RefreshCw,
   RotateCcw,
+  Sparkles,
   SplitSquareHorizontal,
   Square,
   Upload,
+  User,
 } from "lucide-react";
 import { ViewMode } from "@/types/editor";
 
@@ -26,6 +29,10 @@ interface TopBarProps {
   viewMode: ViewMode;
   photoCount: number;
   hasActivePhoto: boolean;
+  userEmail?: string | null;
+  creditsBalance?: number | null;
+  onOpenAuth?: () => void;
+  onSignOut?: () => void;
   onRenameProject: (name: string) => void;
   onImportPhotos: (files: FileList) => void;
   onViewModeChange: (mode: ViewMode) => void;
@@ -42,6 +49,10 @@ export const TopBar = React.memo(function TopBar({
   viewMode,
   photoCount,
   hasActivePhoto,
+  userEmail = null,
+  creditsBalance = null,
+  onOpenAuth,
+  onSignOut,
   onRenameProject,
   onImportPhotos,
   onViewModeChange,
@@ -467,9 +478,95 @@ export const TopBar = React.memo(function TopBar({
                 <RotateCcw className="h-3.5 w-3.5" />
                 Restaurar sesión de prueba
               </button>
+              {onOpenAuth && (
+                <>
+                  <div className="my-1 h-[1px] bg-white/[0.08]" />
+                  {userEmail ? (
+                    <div className="space-y-1 px-2 py-1">
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-[#a3a3a3]">
+                        <span className="truncate">{userEmail}</span>
+                        <span className="shrink-0 font-mono tabular-nums text-[#fc5f2b]">
+                          {creditsBalance ?? 0} cr.
+                        </span>
+                      </div>
+                      {onSignOut && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMobileMenuOpen(false);
+                            onSignOut();
+                          }}
+                          className="flex w-full items-center gap-2 rounded-[7.5px] px-1.5 py-1.5 text-left text-[12px] text-[#fca5a5] hover:bg-white/[0.06]"
+                        >
+                          <LogOut className="h-3.5 w-3.5" strokeWidth={1.5} />
+                          Cerrar sesión
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onOpenAuth();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-[7.5px] px-2.5 py-2 text-left text-[12px] tracking-[-0.005em] text-[#fc5f2b] hover:bg-[#fc5f2b]/10"
+                    >
+                      <User className="h-3.5 w-3.5" strokeWidth={1.5} />
+                      Iniciar sesión / Créditos
+                    </button>
+                  )}
+                </>
+              )}
             </div>
           )}
         </div>
+
+        {/* Desktop Account & Credits indicator (>= md) */}
+        {onOpenAuth && (
+          userEmail ? (
+            <div
+              id="topbar-auth-badge"
+              className="hidden h-6.5 shrink-0 items-center overflow-hidden rounded-[6px] border border-white/[0.06] bg-[#1a1a1a] md:flex"
+            >
+              <span
+                title={`Cuenta: ${userEmail}`}
+                className="flex h-full items-center gap-1.5 px-2 font-mono text-[10.5px] font-normal tracking-[-0.006em] tabular-nums text-[#e5e5e5]"
+              >
+                <Sparkles
+                  className={`h-2.5 w-2.5 shrink-0 ${
+                    (creditsBalance ?? 0) > 0 ? "text-[#fc5f2b]" : "text-[#737373]"
+                  }`}
+                  strokeWidth={1.5}
+                />
+                <span>{creditsBalance ?? 0} cr.</span>
+              </span>
+              {onSignOut && (
+                <button
+                  type="button"
+                  id="btn-topbar-signout"
+                  onClick={onSignOut}
+                  title={`Cerrar sesión (${userEmail})`}
+                  aria-label="Cerrar sesión"
+                  className="flex h-full items-center justify-center border-l border-white/[0.06] px-1.5 text-[#737373] transition-colors hover:bg-white/[0.05] hover:text-[#f5f5f5]"
+                >
+                  <LogOut className="h-3 w-3" strokeWidth={1.5} />
+                </button>
+              )}
+            </div>
+          ) : (
+            <button
+              type="button"
+              id="btn-topbar-signin"
+              onClick={onOpenAuth}
+              title="Iniciar sesión o ver créditos IA"
+              className="studio-press hidden h-6.5 shrink-0 items-center gap-1.5 rounded-[6px] border border-white/[0.06] bg-[#1a1a1a] px-2 text-[11.5px] font-normal tracking-[-0.005em] text-[#a3a3a3] transition-colors hover:border-white/[0.16] hover:text-[#f5f5f5] md:flex"
+            >
+              <User className="h-3 w-3" strokeWidth={1.5} />
+              <span className="hidden lg:inline">Acceder</span>
+            </button>
+          )
+        )}
 
         <button
           type="button"

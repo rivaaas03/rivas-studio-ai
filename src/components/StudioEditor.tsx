@@ -85,6 +85,8 @@ import {
   uid,
 } from "@/lib/utils";
 import { TopBar } from "./TopBar";
+import { useAuth } from "./AuthProvider";
+import { AI_ACTION_COSTS } from "@/lib/supabaseClient";
 import { LayerStackPanel } from "./LayerStackPanel";
 import { CanvasViewport } from "./CanvasViewport";
 import { Filmstrip } from "./Filmstrip";
@@ -114,6 +116,15 @@ function resolveTargetLayer(photo: PhotoAsset): EditorLayer | null {
 }
 
 export function StudioEditor() {
+  const {
+    user,
+    accessToken,
+    credits,
+    openAuthModal,
+    refreshCredits,
+    setCredits,
+    signOut,
+  } = useAuth();
   const [project, setProject] = useState<StudioProject | null>(null);
   const [booting, setBooting] = useState(true);
   const [viewMode, setViewMode] = useState<ViewMode>("result");
@@ -2122,6 +2133,18 @@ export function StudioEditor() {
   const handleGenerativeFill = useCallback(
     async (prompt: string, maskOverride?: EditorLayer["mask"]) => {
       if (!activePhoto) return;
+      if (!user || !accessToken) {
+        openAuthModal(
+          "Inicia sesión para usar Relleno IA. El editor local sigue disponible sin cuenta."
+        );
+        return;
+      }
+      if (credits !== null && credits < AI_ACTION_COSTS.generativeFill) {
+        const msg = `No tienes créditos suficientes (${credits} cr.). Recarga créditos para usar Relleno IA.`;
+        setGenFillError(msg);
+        pushToast(msg, "error");
+        return;
+      }
       const targetLayer = selectedLayer ?? activePhoto.layers[0] ?? null;
       const effectiveMask =
         maskOverride ??
@@ -2154,7 +2177,10 @@ export function StudioEditor() {
 
         const res = await fetch("/api/ai-generative-fill", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accessToken}`,
+          },
           body: JSON.stringify({
             imageDataUrl,
             maskDataUrl,
@@ -2167,6 +2193,7 @@ export function StudioEditor() {
           imageDataUrl?: string;
           model?: string;
           error?: string;
+          creditsBalance?: number;
         } = {};
         try {
           payload = JSON.parse(rawText) as typeof payload;
@@ -2175,12 +2202,25 @@ export function StudioEditor() {
         }
 
         if (!res.ok || !payload.imageDataUrl) {
+          if (res.status === 401) {
+            openAuthModal(
+              payload.error || "Tu sesión expiró. Vuelve a iniciar sesión."
+            );
+          } else if (res.status === 402) {
+            void refreshCredits();
+          }
           const msg =
             payload.error ||
             `No se pudo generar la edición con IA (HTTP ${res.status}).`;
           setGenFillError(msg);
           pushToast(msg, "error");
           return;
+        }
+
+        if (typeof payload.creditsBalance === "number") {
+          setCredits(payload.creditsBalance);
+        } else {
+          void refreshCredits();
         }
 
         // Snapshot layer stack before inserting so Ctrl/Cmd+Z cleanly removes the AI layer
@@ -2243,12 +2283,18 @@ export function StudioEditor() {
       }
     },
     [
+      accessToken,
       activePhoto,
+      credits,
       genFillMask,
+      openAuthModal,
       pushLayerStackSnapshot,
       pushToast,
+      refreshCredits,
       selectedLayer,
+      setCredits,
       updateActivePhoto,
+      user,
       usingDedicatedGenFillMask,
     ]
   );
@@ -2256,6 +2302,19 @@ export function StudioEditor() {
   // One-click Gemini background cleanup reusing any existing Fondo layer without duplicating it
   const handleCleanBackgroundWithGemini = useCallback(async () => {
     if (!activePhoto || genFillLoading || segmentingZoneRef.current === "background") {
+      return;
+    }
+    if (!user || !accessToken) {
+      openAuthModal(
+        "Inicia sesión para usar Limpiar con Gemini. El editor local sigue disponible sin cuenta."
+      );
+      return;
+    }
+    if (credits !== null && credits < AI_ACTION_COSTS.generativeFill) {
+      pushToast(
+        `No tienes créditos suficientes (${credits} cr.). Recarga créditos para limpiar el fondo con IA.`,
+        "error"
+      );
       return;
     }
 
@@ -2321,12 +2380,16 @@ export function StudioEditor() {
 
     await handleGenerativeFill("Limpiar fondo", bgMask);
   }, [
+    accessToken,
     activePhoto,
+    credits,
     findZoneLayerId,
     genFillLoading,
     handleGenerativeFill,
+    openAuthModal,
     pushToast,
     updateActivePhoto,
+    user,
   ]);
 
   // On-demand Intelligent AI Skin Retouch pipeline:
@@ -2339,6 +2402,21 @@ export function StudioEditor() {
       skinRetouchStage === "analyzing" ||
       skinRetouchStage === "retouching"
     ) {
+      return;
+    }
+
+    if (!user || !accessToken) {
+      openAuthModal(
+        "Inicia sesión para usar Retocar piel (IA). El editor local sigue disponible sin cuenta."
+      );
+      return;
+    }
+
+    if (credits !== null && credits < AI_ACTION_COSTS.skinRetouch) {
+      pushToast(
+        `No tienes créditos suficientes (${credits} cr.). Recarga créditos para retocar piel con IA.`,
+        "error"
+      );
       return;
     }
 
@@ -2405,12 +2483,20 @@ export function StudioEditor() {
 
       const res = await fetch("/api/ai-skin-retouch", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
         body: JSON.stringify({ imageDataUrl, intensity: suggestedOpacity }),
       });
 
       const rawText = await res.text();
-      let payload: { imageDataUrl?: string; model?: string; error?: string } = {};
+      let payload: {
+        imageDataUrl?: string;
+        model?: string;
+        error?: string;
+        creditsBalance?: number;
+      } = {};
       try {
         payload = JSON.parse(rawText) as typeof payload;
       } catch {
@@ -2419,12 +2505,25 @@ export function StudioEditor() {
 
       if (!res.ok || !payload.imageDataUrl) {
         setSkinRetouchStage("idle");
+        if (res.status === 401) {
+          openAuthModal(
+            payload.error || "Tu sesión expiró. Vuelve a iniciar sesión."
+          );
+        } else if (res.status === 402) {
+          void refreshCredits();
+        }
         pushToast(
           payload.error ||
             `No se pudo retocar la piel con fal.ai (HTTP ${res.status}).`,
           "error"
         );
         return;
+      }
+
+      if (typeof payload.creditsBalance === "number") {
+        setCredits(payload.creditsBalance);
+      } else {
+        void refreshCredits();
       }
 
       // Snapshot layer stack so Ctrl/Cmd+Z cleanly removes/restores 'Piel — IA'
@@ -2485,12 +2584,18 @@ export function StudioEditor() {
       pushToast("Error de conexión al retocar piel con fal.ai.", "error");
     }
   }, [
+    accessToken,
     activePhoto,
     aiMode,
+    credits,
+    openAuthModal,
     pushLayerStackSnapshot,
     pushToast,
+    refreshCredits,
+    setCredits,
     skinRetouchStage,
     updateActivePhoto,
+    user,
   ]);
 
   // Useful studio keyboard shortcuts
@@ -2735,6 +2840,16 @@ export function StudioEditor() {
     [handleResetZone, pushModeSnapshot]
   );
 
+  const handleOpenAuth = useCallback(() => {
+    openAuthModal();
+  }, [openAuthModal]);
+
+  const handleSignOut = useCallback(() => {
+    void signOut().then(() => {
+      pushToast("Sesión cerrada.", "info");
+    });
+  }, [pushToast, signOut]);
+
   const activeMaskHistory = selectedLayer
     ? maskHistoryMeta[selectedLayer.id] ?? { canUndo: false, canRedo: false }
     : { canUndo: false, canRedo: false };
@@ -2773,6 +2888,10 @@ export function StudioEditor() {
         viewMode={viewMode}
         photoCount={project.photos.length}
         hasActivePhoto={Boolean(activePhoto)}
+        userEmail={user?.email ?? null}
+        creditsBalance={credits}
+        onOpenAuth={handleOpenAuth}
+        onSignOut={handleSignOut}
         onRenameProject={handleRenameProject}
         onImportPhotos={handleImportPhotos}
         onViewModeChange={setViewMode}

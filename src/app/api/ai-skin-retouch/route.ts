@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { AI_ACTION_COSTS } from "@/lib/supabaseClient";
+import { deductCreditsAtomic, requireAuthAndCredits } from "@/lib/supabaseServer";
 
 export const maxDuration = 60;
 
@@ -68,6 +70,10 @@ async function parseJsonSafe(res: Response): Promise<FalRetouchResponse> {
 }
 
 export async function POST(req: Request) {
+  // 1. Verify Bearer token and ensure sufficient credits BEFORE touching paid AI provider
+  const auth = await requireAuthAndCredits(req, AI_ACTION_COSTS.skinRetouch);
+  if (!auth.ok) return auth.response;
+
   const falKey = process.env.FAL_KEY?.trim();
   if (!falKey) {
     return NextResponse.json(
@@ -221,12 +227,27 @@ export async function POST(req: Request) {
       outImg.content_type || "image/jpeg"
     );
 
+    // 3. Deduct credits atomically ONLY AFTER fal.ai returned a valid image
+    const deduction = await deductCreditsAtomic(
+      auth.admin,
+      auth.user.id,
+      AI_ACTION_COSTS.skinRetouch,
+      "ai-skin-retouch"
+    );
+    if (!deduction.ok && deduction.error.includes("INSUFFICIENT_CREDITS")) {
+      return NextResponse.json(
+        { error: "No tienes créditos suficientes para completar esta acción IA.", creditsBalance: 0 },
+        { status: 402 }
+      );
+    }
+
     return NextResponse.json({
       imageDataUrl,
       model,
       provider: "fal.ai",
       intensity,
       requestId,
+      creditsBalance: deduction.ok ? deduction.balance : auth.balance,
     });
   } catch (err) {
     console.error("[ai-skin-retouch] Error:", err);

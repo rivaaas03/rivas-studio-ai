@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { AI_ACTION_COSTS } from "@/lib/supabaseClient";
+import { deductCreditsAtomic, requireAuthAndCredits } from "@/lib/supabaseServer";
 
 export const maxDuration = 60;
 
@@ -46,6 +48,10 @@ interface GeminiResponse {
 }
 
 export async function POST(req: Request) {
+  // 1. Verify Bearer token and ensure sufficient credits BEFORE touching paid AI provider
+  const auth = await requireAuthAndCredits(req, AI_ACTION_COSTS.generativeFill);
+  if (!auth.ok) return auth.response;
+
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     return NextResponse.json(
@@ -199,9 +205,25 @@ export async function POST(req: Request) {
     }
 
     const outMime = imagePart.inlineData.mimeType || "image/png";
+
+    // 3. Deduct credits atomically ONLY AFTER Gemini returned a valid image
+    const deduction = await deductCreditsAtomic(
+      auth.admin,
+      auth.user.id,
+      AI_ACTION_COSTS.generativeFill,
+      "ai-generative-fill"
+    );
+    if (!deduction.ok && deduction.error.includes("INSUFFICIENT_CREDITS")) {
+      return NextResponse.json(
+        { error: "No tienes créditos suficientes para completar esta acción IA.", creditsBalance: 0 },
+        { status: 402 }
+      );
+    }
+
     return NextResponse.json({
       imageDataUrl: `data:${outMime};base64,${imagePart.inlineData.data}`,
       model,
+      creditsBalance: deduction.ok ? deduction.balance : auth.balance,
     });
   } catch (err) {
     console.error("[ai-generative-fill] Error:", err);

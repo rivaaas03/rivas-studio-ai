@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Instrument_Serif, Inter_Tight, JetBrains_Mono } from "next/font/google";
+import { AuthProvider } from "@/components/AuthProvider";
 import "./globals.css";
 
 const interTight = Inter_Tight({
@@ -38,7 +39,7 @@ export default function RootLayout({
       className={`${interTight.variable} ${instrumentSerif.variable} ${jetbrainsMono.variable} dark scroll-smooth antialiased`}
     >
       <body className="min-h-screen overflow-x-clip bg-[#0b0b0d] font-sans text-[#f4f4f5] selection:bg-[#fc5f2b] selection:text-white">
-        {children}
+        <AuthProvider>{children}</AuthProvider>
       </body>
     </html>
   );
