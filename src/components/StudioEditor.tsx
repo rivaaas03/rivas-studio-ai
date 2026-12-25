@@ -104,7 +104,7 @@ function resolveTargetLayer(photo: PhotoAsset): EditorLayer | null {
 export function StudioEditor() {
   const [project, setProject] = useState<StudioProject | null>(null);
   const [booting, setBooting] = useState(true);
-  const [viewMode, setViewMode] = useState<ViewMode>("split");
+  const [viewMode, setViewMode] = useState<ViewMode>("result");
   const [splitPosition, setSplitPosition] = useState(50);
   const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
   const [inspectorMode, setInspectorMode] = useState<InspectorMode>("develop");

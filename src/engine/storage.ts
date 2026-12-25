@@ -203,10 +203,41 @@ export function parseProjectJson(
           typeof p.src === "string" &&
           Array.isArray(p.layers)
       )
-      .map((p) => ({
-        ...p,
-        layers: p.layers.map((l) => normalizeLayer(l, forceNeutralColorWheels)),
-      }));
+      .map((p) => {
+        const rating =
+          p.rating === "approved" || p.rating === "rejected" || p.rating === "none"
+            ? p.rating
+            : "none";
+        const validFlags = Array.isArray(p.culling?.flags)
+          ? p.culling.flags.filter(
+              (f): f is "closed-eyes" | "open-mouth" | "out-of-focus" =>
+                f === "closed-eyes" || f === "open-mouth" || f === "out-of-focus"
+            )
+          : [];
+        const culling =
+          p.culling && typeof p.culling === "object"
+            ? {
+                suggestedReject: Boolean(p.culling.suggestedReject),
+                flags: validFlags,
+                sharpness: finiteOr(p.culling.sharpness, 50, 0, 100),
+                source:
+                  p.culling.source === "gemini-vision"
+                    ? ("gemini-vision" as const)
+                    : ("local-analysis" as const),
+                note: typeof p.culling.note === "string" ? p.culling.note : undefined,
+                reviewedAt:
+                  typeof p.culling.reviewedAt === "string"
+                    ? p.culling.reviewedAt
+                    : new Date().toISOString(),
+              }
+            : undefined;
+        return {
+          ...p,
+          rating,
+          culling,
+          layers: p.layers.map((l) => normalizeLayer(l, forceNeutralColorWheels)),
+        };
+      });
     return {
       schema: "rivas-studio-project/v1",
       id: typeof data.id === "string" ? data.id : "proj_imported",

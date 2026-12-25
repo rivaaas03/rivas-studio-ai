@@ -234,6 +234,20 @@ export interface EditorLayer {
   createdAt: string;
 }
 
+export type PhotoRating = "none" | "approved" | "rejected";
+
+export type CullingFlag = "closed-eyes" | "open-mouth" | "out-of-focus";
+
+export interface PhotoCullingResult {
+  suggestedReject: boolean;
+  flags: CullingFlag[];
+  /** Relative optical sharpness score (0..100, higher = crisper) */
+  sharpness: number;
+  source: "gemini-vision" | "local-analysis";
+  note?: string;
+  reviewedAt: string;
+}
+
 export interface PhotoAsset {
   id: string;
   name: string;
@@ -252,6 +266,10 @@ export interface PhotoAsset {
   updatedAt: string;
   /** Optional indicator if adjustments were synced from another photo */
   syncedFrom?: string;
+  /** Session organizer culling rating (never deletes files automatically) */
+  rating?: PhotoRating;
+  /** Optional AI culling review flags & sharpness metric */
+  culling?: PhotoCullingResult;
 }
 
 export interface StudioProject {

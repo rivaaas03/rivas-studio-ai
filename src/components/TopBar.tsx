@@ -9,6 +9,7 @@ import {
   FileJson,
   Home,
   ImagePlus,
+  LayoutGrid,
   MoreHorizontal,
   Pencil,
   RefreshCw,
@@ -116,6 +117,16 @@ export const TopBar = React.memo(function TopBar({
         >
           <Home className="h-3 w-3" />
           <span>Inicio</span>
+        </Link>
+
+        <Link
+          href="/library"
+          id="link-top-library"
+          title="Abrir Galería de sesión y revisión IA"
+          className="studio-press inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[7.5px] px-2 text-[12px] font-normal tracking-[-0.005em] text-[#a1a1aa] hover:bg-[#18181b] hover:text-[#f4f4f5]"
+        >
+          <LayoutGrid className="h-3 w-3" />
+          <span className="hidden sm:inline">Galería</span>
         </Link>
 
         <div className="hidden h-4 w-[1px] bg-white/[0.08] sm:block" />
