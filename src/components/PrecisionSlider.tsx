@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext } from "react";
+import React, { createContext, useContext, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { formatSigned } from "@/lib/utils";
 
@@ -48,15 +48,18 @@ export function PrecisionSlider({
 }: PrecisionSliderProps) {
   const ctxNotify = useContext(StudioInteractionContext);
   const notifyDrag = onDragStateChange ?? ctxNotify;
+  const [dragValue, setDragValue] = useState<number | null>(null);
 
   const endDrag = (finalValue?: number) => {
+    setDragValue(null);
     if (finalValue !== undefined && Number.isFinite(finalValue)) {
       onCommit?.(finalValue);
     }
     notifyDrag?.(false);
   };
 
-  const safeValue = Number.isFinite(value) ? value : defaultValue;
+  const propValue = Number.isFinite(value) ? value : defaultValue;
+  const safeValue = dragValue !== null && Number.isFinite(dragValue) ? dragValue : propValue;
   const range = max - min || 1;
   const pct = ((safeValue - min) / range) * 100;
   const zeroPct = ((0 - min) / range) * 100;
@@ -76,6 +79,7 @@ export function PrecisionSlider({
           htmlFor={id}
           onDoubleClick={() => {
             if (isModified) {
+              setDragValue(null);
               onChange(defaultValue);
               onCommit?.(defaultValue);
             }
@@ -89,6 +93,7 @@ export function PrecisionSlider({
             <button
               type="button"
               onClick={() => {
+                setDragValue(null);
                 onChange(defaultValue);
                 onCommit?.(defaultValue);
               }}
@@ -101,6 +106,7 @@ export function PrecisionSlider({
           )}
           <span
             onDoubleClick={() => {
+              setDragValue(null);
               onChange(defaultValue);
               onCommit?.(defaultValue);
               notifyDrag?.(false);
@@ -151,7 +157,10 @@ export function PrecisionSlider({
           max={max}
           step={step}
           value={safeValue}
-          onPointerDown={() => notifyDrag?.(true)}
+          onPointerDown={() => {
+            setDragValue(propValue);
+            notifyDrag?.(true);
+          }}
           onPointerUp={(e) => endDrag(parseFloat((e.target as HTMLInputElement).value))}
           onPointerCancel={() => endDrag()}
           onLostPointerCapture={() => endDrag()}
@@ -159,10 +168,14 @@ export function PrecisionSlider({
           onChange={(e) => {
             const next = parseFloat(e.target.value);
             if (Number.isFinite(next)) {
+              if (dragValue !== null) {
+                setDragValue(next);
+              }
               onChange(next);
             }
           }}
           onDoubleClick={() => {
+            setDragValue(null);
             onChange(defaultValue);
             onCommit?.(defaultValue);
             notifyDrag?.(false);

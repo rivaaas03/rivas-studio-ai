@@ -24,6 +24,7 @@ import {
   computePhotoRenderKey,
   renderPhotoToCanvas,
 } from "@/engine/renderEngine";
+import { subscribeLivePhoto } from "@/engine/livePreviewChannel";
 import { clamp } from "@/lib/utils";
 import { GenerativeFillBar } from "./GenerativeFillBar";
 
@@ -435,8 +436,51 @@ export function CanvasViewport({
   ]);
 
   // 60 fps rAF render pipeline:
-  // - While dragging (`isInteracting`), renders a cached <=1200px proxy with zero metric/histogram readbacks
+  // - While dragging (`isInteracting`), renders a cached <=1600px proxy with zero metric/histogram readbacks
   // - On `pointerup` (`!isInteracting`), cancels any pending frame and dispatches a full HiDPI pass + histogram
+  const viewModeRef = useRef(viewMode);
+  const displayMetricsRef = useRef(displayMetrics);
+  useEffect(() => {
+    viewModeRef.current = viewMode;
+  }, [viewMode]);
+  useEffect(() => {
+    displayMetricsRef.current = displayMetrics;
+  }, [displayMetrics]);
+
+  // Zero-re-render live drag channel: draws directly onto GPU WebGL2 proxy in rAF
+  useEffect(() => {
+    return subscribeLivePhoto((livePhoto) => {
+      if (!livePhoto) return;
+      if (renderRafRef.current !== null) {
+        window.cancelAnimationFrame(renderRafRef.current);
+        renderRafRef.current = null;
+      }
+      const token = ++renderTokenRef.current;
+      renderRafRef.current = window.requestAnimationFrame(() => {
+        renderRafRef.current = null;
+        if (token !== renderTokenRef.current) return;
+        const target =
+          viewModeRef.current === "side-by-side"
+            ? sideAfterRef.current
+            : afterCanvasRef.current;
+        if (!target) return;
+        const dm = displayMetricsRef.current;
+        void renderPhotoToCanvas(livePhoto, target, {
+          maxEdge: 1600,
+          displayWidth: dm.w || undefined,
+          displayHeight: dm.h || undefined,
+          devicePixelRatio: dm.dpr,
+          showMaskOverlays: true,
+          bypassAllLayers: false,
+          skipMetrics: true,
+          isStale: () => token !== renderTokenRef.current,
+        }).catch(() => {
+          // Next frame or pointerup commit will repaint
+        });
+      });
+    });
+  }, []);
+
   useEffect(() => {
     if (!photo) return;
     const justReleased = wasInteractingRef.current && !isInteracting;
@@ -467,7 +511,7 @@ export function CanvasViewport({
 
       try {
         const result = await renderPhotoToCanvas(job.photo, afterTarget, {
-          maxEdge: job.isInteracting ? 1200 : 0,
+          maxEdge: job.isInteracting ? 1600 : 0,
           displayWidth: displayMetrics.w || undefined,
           displayHeight: displayMetrics.h || undefined,
           devicePixelRatio: displayMetrics.dpr,

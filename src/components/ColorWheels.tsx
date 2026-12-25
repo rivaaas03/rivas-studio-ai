@@ -61,7 +61,9 @@ function ColorWheelControl({
   onReset: () => void;
   onDragStateChange?: (dragging: boolean) => void;
 }) {
-  const safeValue = sanitizeWheel(value);
+  const propValue = sanitizeWheel(value);
+  const [dragValue, setDragValue] = useState<ColorWheelValue | null>(null);
+  const safeValue = dragValue ?? propValue;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -74,10 +76,10 @@ function ColorWheelControl({
   const rafIdRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!draggingRef.current) {
-      latestValueRef.current = safeValue;
+    if (!draggingRef.current && dragValue === null) {
+      latestValueRef.current = propValue;
     }
-  }, [safeValue]);
+  }, [propValue, dragValue]);
 
   const cancelPendingRaf = useCallback(() => {
     if (rafIdRef.current !== null) {
@@ -93,6 +95,7 @@ function ColorWheelControl({
     (next: ColorWheelValue) => {
       latestValueRef.current = next;
       pendingValueRef.current = next;
+      setDragValue(next);
       if (rafIdRef.current !== null) return;
       rafIdRef.current = window.requestAnimationFrame(() => {
         rafIdRef.current = null;
@@ -188,6 +191,7 @@ function ColorWheelControl({
     draggingRef.current = false;
     pointerIdRef.current = null;
     setDragging(false);
+    setDragValue(null);
     latestValueRef.current = { ...ZERO_WHEEL };
     onReset();
     onDragStateChange?.(false);
@@ -216,6 +220,7 @@ function ColorWheelControl({
       if (finalVal) {
         onChange(finalVal);
       }
+      setDragValue(null);
       onDragStateChange?.(false);
     },
     [cancelPendingRaf, onChange, onDragStateChange]

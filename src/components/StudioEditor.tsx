@@ -62,9 +62,10 @@ import {
 import {
   clearRenderCaches,
   exportRenderedPhoto,
-  prefetchPhotoImage,
+  prefetchPhotoWithProxy,
   pruneRenderCaches,
 } from "@/engine/renderEngine";
+import { clearLivePhoto, publishLivePhoto } from "@/engine/livePreviewChannel";
 import { buildSampleProject } from "@/engine/sampleSession";
 import {
   clearStoredProject,
@@ -193,6 +194,7 @@ export function StudioEditor() {
     const blobs = blobUrlsRef.current;
     const pendingZones = pendingZoneCreateRef.current;
     return () => {
+      clearLivePhoto();
       clearRenderCaches();
       clearSurgicalSkinMaskCache();
       maskHist.clear();
@@ -255,9 +257,17 @@ export function StudioEditor() {
   }, []);
 
   // Global safety net so proxy drag mode can never stay stuck if a pointerup fires off-element
+  const handleInteractionChangeRef = useRef<((dragging: boolean) => void) | null>(null);
   useEffect(() => {
     if (!isInteracting) return;
-    const endInteraction = () => setIsInteracting(false);
+    const endInteraction = () => {
+      if (handleInteractionChangeRef.current) {
+        handleInteractionChangeRef.current(false);
+      } else {
+        clearLivePhoto();
+        setIsInteracting(false);
+      }
+    };
     window.addEventListener("pointerup", endInteraction, true);
     window.addEventListener("pointercancel", endInteraction, true);
     window.addEventListener("blur", endInteraction);
@@ -300,16 +310,18 @@ export function StudioEditor() {
     [project]
   );
 
-  // Strict 3-photo neighbor window cache (active + prev + next) for instant navigation without RAM bloat
+  // Strict 5-photo neighbor window cache (active + 2 prev + 2 next) for 0ms navigation without RAM bloat
   useEffect(() => {
     if (!project || project.photos.length === 0) return;
     const idx = project.photos.findIndex((p) => p.id === activePhoto?.id);
     if (idx < 0) return;
 
     const neighbors = [
+      project.photos[idx - 2],
       project.photos[idx - 1],
       project.photos[idx],
       project.photos[idx + 1],
+      project.photos[idx + 2],
     ].filter((p): p is PhotoAsset => Boolean(p));
 
     const keepSrcs = new Set<string>();
@@ -328,15 +340,18 @@ export function StudioEditor() {
     pruneRenderCaches(keepSrcs, keepLayerIds, keepMaskDataUrls);
     pruneSurgicalSkinMaskCache(keepSrcs);
 
-    // Gently warm prev/next images during browser idle time so arrow navigation feels instant
-    const adjacent = [project.photos[idx - 1], project.photos[idx + 1]].filter(
-      (p): p is PhotoAsset => Boolean(p)
-    );
+    // Warm decoded ImageBitmap + 1600px proxy during idle time so arrow navigation & first drag are instant
+    const adjacent = [
+      project.photos[idx - 1],
+      project.photos[idx + 1],
+      project.photos[idx - 2],
+      project.photos[idx + 2],
+    ].filter((p): p is PhotoAsset => Boolean(p));
     if (adjacent.length === 0) return;
 
     const runPrefetch = () => {
       for (const adj of adjacent) {
-        prefetchPhotoImage(adj.src);
+        prefetchPhotoWithProxy(adj.src, 1600);
       }
     };
 
@@ -406,9 +421,28 @@ export function StudioEditor() {
     };
   }, [activePhoto, previewPreset]);
 
-  // Update helper scoped to active photo (automatically records throttled 50-step lightweight JSON undo history)
+  // Zero-re-render live drag refs (avoid reconciling full StudioEditor tree on every slider pixel)
+  const isInteractingRef = useRef(false);
+  const liveDraftPhotoRef = useRef<PhotoAsset | null>(null);
+  const activePhotoRef = useRef<PhotoAsset | null>(activePhoto);
+  useEffect(() => {
+    activePhotoRef.current = activePhoto;
+  }, [activePhoto]);
+
+  // Update helper scoped to active photo:
+  // - While dragging (`isInteractingRef.current`), updates liveDraftPhotoRef & pushes straight to GPU WebGL2 via livePreviewChannel (0 React re-renders)
+  // - Otherwise commits directly into React state with throttled 50-step lightweight JSON undo history
   const updateActivePhoto = useCallback(
     (updater: (photo: PhotoAsset) => PhotoAsset, recordHistory = true) => {
+      if (isInteractingRef.current && recordHistory) {
+        const base = liveDraftPhotoRef.current ?? activePhotoRef.current;
+        if (base) {
+          const next = updater(base);
+          liveDraftPhotoRef.current = next;
+          publishLivePhoto(next);
+          return;
+        }
+      }
       setProject((prev) => {
         if (!prev) return prev;
         const targetId = prev.activePhotoId ?? prev.photos[0]?.id;
@@ -462,6 +496,37 @@ export function StudioEditor() {
     []
   );
 
+  const handleInteractionChange = useCallback(
+    (dragging: boolean) => {
+      if (dragging) {
+        if (!isInteractingRef.current) {
+          isInteractingRef.current = true;
+          liveDraftPhotoRef.current = activePhotoRef.current;
+          setIsInteracting(true);
+        }
+        return;
+      }
+      if (!isInteractingRef.current) {
+        clearLivePhoto();
+        setIsInteracting(false);
+        return;
+      }
+      isInteractingRef.current = false;
+      const draft = liveDraftPhotoRef.current;
+      liveDraftPhotoRef.current = null;
+      clearLivePhoto();
+      if (draft && draft !== activePhotoRef.current) {
+        updateActivePhoto(() => draft, true);
+      }
+      setIsInteracting(false);
+    },
+    [updateActivePhoto]
+  );
+
+  useEffect(() => {
+    handleInteractionChangeRef.current = handleInteractionChange;
+  }, [handleInteractionChange]);
+
   const handleRenameProject = useCallback((name: string) => {
     setProject((prev) => (prev ? { ...prev, name, updatedAt: new Date().toISOString() } : prev));
   }, []);
@@ -479,6 +544,9 @@ export function StudioEditor() {
       );
       return;
     }
+    clearLivePhoto();
+    isInteractingRef.current = false;
+    liveDraftPhotoRef.current = null;
     setPreviewPreset(null);
     setProject((prev) => (prev ? { ...prev, activePhotoId: photoId } : prev));
   }, []);
@@ -2470,7 +2538,7 @@ export function StudioEditor() {
       />
 
       {/* Responsive Workspace: 3-column desktop (lg:) / Top Canvas + Bottom Sheet mobile (< lg) */}
-      <StudioInteractionContext.Provider value={setIsInteracting}>
+      <StudioInteractionContext.Provider value={handleInteractionChange}>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
         {/* Layer Stack: left sidebar on lg:, bottom drawer on < lg when tab === "layers" */}
         <div

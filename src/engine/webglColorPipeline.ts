@@ -200,6 +200,9 @@ interface WebGLState {
   uniforms: Record<string, WebGLUniformLocation | null>;
   lastTexW: number;
   lastTexH: number;
+  lastSourceKey: string;
+  lastCurveKey: string;
+  lastLumaKey: string;
   lost: boolean;
 }
 
@@ -386,12 +389,18 @@ function getWebGLState(): WebGLState | null {
     uniforms,
     lastTexW: 0,
     lastTexH: 0,
+    lastSourceKey: "",
+    lastCurveKey: "",
+    lastLumaKey: "",
     lost: false,
   };
 
   canvas.addEventListener("webglcontextlost", (e) => {
     e.preventDefault();
     state.lost = true;
+    state.lastSourceKey = "";
+    state.lastCurveKey = "";
+    state.lastLumaKey = "";
     cachedState = undefined;
   });
 
@@ -406,6 +415,8 @@ export interface WebGLColorPassParams {
   develop: DevelopParams | null;
   curves: CurvesParams | null;
   colorWheels: ColorWheelsParams | null;
+  /** Optional stable key identifying `source` pixels; avoids CPU->GPU upload on repeated drag frames */
+  sourceCacheKey?: string;
 }
 
 /**
@@ -418,24 +429,33 @@ export function runWebGLColorPass(params: WebGLColorPassParams): HTMLCanvasEleme
   if (!state) return null;
 
   const { gl, canvas, program, vao, imageTex, curveTex, lumaCurveTex, uniforms } = state;
-  const { source, width, height, develop, curves, colorWheels } = params;
+  const { source, width, height, develop, curves, colorWheels, sourceCacheKey } = params;
 
   try {
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
       canvas.height = height;
+      state.lastSourceKey = "";
     }
 
     gl.viewport(0, 0, width, height);
     gl.useProgram(program);
     gl.bindVertexArray(vao);
 
-    // Upload source frame to texture unit 0
+    // Upload source frame to texture unit 0 ONLY when source content or dimensions changed
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, imageTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-    state.lastTexW = width;
-    state.lastTexH = height;
+    const shouldUploadSource =
+      !sourceCacheKey ||
+      sourceCacheKey !== state.lastSourceKey ||
+      state.lastTexW !== width ||
+      state.lastTexH !== height;
+    if (shouldUploadSource) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      state.lastTexW = width;
+      state.lastTexH = height;
+      state.lastSourceKey = sourceCacheKey ?? "";
+    }
     gl.uniform1i(uniforms.u_image, 0);
 
     // Develop uniforms
@@ -481,38 +501,51 @@ export function runWebGLColorPass(params: WebGLColorPassParams): HTMLCanvasEleme
     gl.uniform1i(uniforms.u_hasCurveB, useB ? 1 : 0);
 
     if (curves && (useRgb || useR || useG || useB)) {
-      const rgbLut = useRgb ? getCachedCurveLut(curves.rgb) : null;
-      const rLut = useR ? getCachedCurveLut(curves.r) : null;
-      const gLut = useG ? getCachedCurveLut(curves.g) : null;
-      const bLut = useB ? getCachedCurveLut(curves.b) : null;
-      const cd = state.curveData;
-      for (let i = 0; i < 256; i++) {
-        const o = i * 4;
-        cd[o] = rgbLut ? rgbLut[i] : i;
-        cd[o + 1] = rLut ? rLut[i] : i;
-        cd[o + 2] = gLut ? gLut[i] : i;
-        cd[o + 3] = bLut ? bLut[i] : i;
-      }
+      const curveKey = JSON.stringify([
+        useRgb ? curves.rgb : null,
+        useR ? curves.r : null,
+        useG ? curves.g : null,
+        useB ? curves.b : null,
+      ]);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, curveTex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, cd);
+      if (curveKey !== state.lastCurveKey) {
+        const rgbLut = useRgb ? getCachedCurveLut(curves.rgb) : null;
+        const rLut = useR ? getCachedCurveLut(curves.r) : null;
+        const gLut = useG ? getCachedCurveLut(curves.g) : null;
+        const bLut = useB ? getCachedCurveLut(curves.b) : null;
+        const cd = state.curveData;
+        for (let i = 0; i < 256; i++) {
+          const o = i * 4;
+          cd[o] = rgbLut ? rgbLut[i] : i;
+          cd[o + 1] = rLut ? rLut[i] : i;
+          cd[o + 2] = gLut ? gLut[i] : i;
+          cd[o + 3] = bLut ? bLut[i] : i;
+        }
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, cd);
+        state.lastCurveKey = curveKey;
+      }
       gl.uniform1i(uniforms.u_curveTex, 1);
     }
 
     if (curves && useLuma) {
-      const lumaLut = getCachedCurveLut(curves.luma);
-      const ld = state.lumaData;
-      for (let i = 0; i < 256; i++) {
-        const o = i * 4;
-        const v = lumaLut[i];
-        ld[o] = v;
-        ld[o + 1] = v;
-        ld[o + 2] = v;
-        ld[o + 3] = 255;
-      }
+      const lumaKey = JSON.stringify(curves.luma);
       gl.activeTexture(gl.TEXTURE2);
       gl.bindTexture(gl.TEXTURE_2D, lumaCurveTex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, ld);
+      if (lumaKey !== state.lastLumaKey) {
+        const lumaLut = getCachedCurveLut(curves.luma);
+        const ld = state.lumaData;
+        for (let i = 0; i < 256; i++) {
+          const o = i * 4;
+          const v = lumaLut[i];
+          ld[o] = v;
+          ld[o + 1] = v;
+          ld[o + 2] = v;
+          ld[o + 3] = 255;
+        }
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, ld);
+        state.lastLumaKey = lumaKey;
+      }
       gl.uniform1i(uniforms.u_lumaCurveTex, 2);
     }
 

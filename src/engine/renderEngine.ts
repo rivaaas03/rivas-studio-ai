@@ -95,7 +95,7 @@ async function getCachedImage(src: string): Promise<OrientedImageSource> {
   }
   const oriented = await loadOrientedImageSource(src);
   imageCache.set(src, oriented);
-  if (imageCache.size > 8) {
+  if (imageCache.size > 10) {
     const firstKey = imageCache.keys().next().value;
     if (firstKey) {
       imageCache.get(firstKey)?.close();
@@ -105,12 +105,33 @@ async function getCachedImage(src: string): Promise<OrientedImageSource> {
   return oriented;
 }
 
-/** Silently warms up an adjacent photo (prev/next) into the bounded image cache. */
+/** Silently warms up an adjacent photo (prev/next) into the bounded ImageBitmap cache. */
 export function prefetchPhotoImage(src: string): void {
   if (!src || imageCache.has(src)) return;
   void getCachedImage(src).catch(() => {
     // Best-effort prefetch; ignore failures
   });
+}
+
+/**
+ * Warms both the decoded ImageBitmap and the ~1600px interactive proxy surface
+ * for neighboring filmstrip photos so arrow-key switching and first drag are instant.
+ */
+export function prefetchPhotoWithProxy(src: string, maxEdge = 1600): void {
+  if (!src) return;
+  void getCachedImage(src)
+    .then((oriented) => {
+      const natW = oriented.width;
+      const natH = oriented.height;
+      if (natW <= 0 || natH <= 0) return;
+      const scale = maxEdge > 0 && Math.max(natW, natH) > maxEdge ? maxEdge / Math.max(natW, natH) : 1;
+      const targetW = Math.max(1, Math.round(natW * scale));
+      const targetH = Math.max(1, Math.round(natH * scale));
+      getOrBuildProxySource(src, oriented.source, targetW, targetH, maxEdge);
+    })
+    .catch(() => {
+      // Best-effort prefetch; ignore failures
+    });
 }
 
 async function getCachedMaskImage(dataUrl: string): Promise<HTMLImageElement> {
@@ -130,7 +151,7 @@ async function getCachedMaskImage(dataUrl: string): Promise<HTMLImageElement> {
 }
 
 /**
- * Returns a pre-downscaled offscreen proxy buffer (<= maxEdge) for interactive drags
+ * Returns a pre-downscaled offscreen proxy buffer (<= maxEdge, up to 1600px) for interactive drags
  * so every frame blits an already-resized image instead of resampling the full original.
  */
 function getOrBuildProxySource(
@@ -140,7 +161,7 @@ function getOrBuildProxySource(
   targetH: number,
   maxEdge: number
 ): CanvasImageSource {
-  if (maxEdge <= 0 || maxEdge > 1200) return source;
+  if (maxEdge <= 0 || maxEdge > 1600) return source;
   const key = `${src.length}:${src.slice(0, 64)}:${maxEdge}`;
   const cached = proxySourceCache.get(key);
   if (cached && cached.width === targetW && cached.height === targetH) {
@@ -156,7 +177,7 @@ function getOrBuildProxySource(
   pctx.drawImage(source, 0, 0, targetW, targetH);
 
   proxySourceCache.set(key, { src, width: targetW, height: targetH, surface });
-  if (proxySourceCache.size > 3) {
+  if (proxySourceCache.size > 5) {
     const firstKey = proxySourceCache.keys().next().value;
     if (firstKey) {
       const old = proxySourceCache.get(firstKey);
@@ -1638,6 +1659,11 @@ export async function renderPhotoToCanvas(
 
         // Progressive WebGL2 GPU shader pass: Develop + 1D LUT Tone Curves + 3-Way Color Wheels
         if (preferWebGL && (needsDevelop || needsCurves || needsColorWheels)) {
+          const glSourceKey = aiBaseLoaded && layer.aiFill?.imageDataUrl
+            ? `ai:${layer.aiFill.imageDataUrl.length}:${layer.aiFill.imageDataUrl.slice(0, 48)}:${targetW}x${targetH}`
+            : layersApplied === 0
+              ? `src:${photo.src.length}:${photo.src.slice(0, 48)}:${targetW}x${targetH}`
+              : undefined;
           const glCanvas = runWebGLColorPass({
             source: aiBaseLoaded ? workCanvas : outputCanvas,
             width: targetW,
@@ -1645,6 +1671,7 @@ export async function renderPhotoToCanvas(
             develop: needsDevelop ? layer.develop : null,
             curves: needsCurves ? layer.curves : null,
             colorWheels: needsColorWheels ? layer.colorWheels : null,
+            sourceCacheKey: glSourceKey,
           });
           if (glCanvas) {
             workCtx.drawImage(glCanvas, 0, 0, targetW, targetH);
@@ -1675,7 +1702,7 @@ export async function renderPhotoToCanvas(
                 data: new Uint8ClampedArray(snap.data),
               };
               sourcePixelsCache.set(srcKey, cachedSrc);
-              if (sourcePixelsCache.size > 3) {
+              if (sourcePixelsCache.size > 5) {
                 const first = sourcePixelsCache.keys().next().value;
                 if (first) sourcePixelsCache.delete(first);
               }
