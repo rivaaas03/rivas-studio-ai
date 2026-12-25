@@ -151,7 +151,13 @@ export async function POST(req: Request) {
       }),
     });
 
-    const data = (await geminiRes.json()) as GeminiResponse;
+    const rawGeminiText = await geminiRes.text();
+    let data: GeminiResponse = {};
+    try {
+      data = JSON.parse(rawGeminiText) as GeminiResponse;
+    } catch {
+      data = {};
+    }
 
     if (!geminiRes.ok) {
       const apiMsg = data?.error?.message ?? "";

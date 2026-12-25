@@ -79,11 +79,12 @@ export function LibraryGallery() {
     "saved"
   );
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [customPresets, setCustomPresets] = useState<StudioPreset[]>([]);
 
-  const allPresets = useMemo<StudioPreset[]>(() => {
-    const custom = typeof window !== "undefined" ? loadCustomPresets() : [];
-    return [...custom, ...BUILTIN_PRESETS];
-  }, []);
+  const allPresets = useMemo<StudioPreset[]>(
+    () => [...customPresets, ...BUILTIN_PRESETS],
+    [customPresets]
+  );
 
   const pushToast = useCallback(
     (message: string, tone: ToastItem["tone"] = "info") => {
@@ -96,13 +97,15 @@ export function LibraryGallery() {
     []
   );
 
-  // Hydrate shared session project from localStorage (falls back to sample portraits)
+  // Hydrate shared session project & custom presets from localStorage (falls back to sample portraits)
   useEffect(() => {
     let active = true;
     (async () => {
+      const savedPresets = loadCustomPresets();
       const saved = loadProjectFromLocalStorage();
       if (saved && saved.photos.length > 0) {
         if (active) {
+          setCustomPresets(savedPresets);
           setProject(saved);
           setSaveStatus("saved");
           setBooting(false);
@@ -111,6 +114,7 @@ export function LibraryGallery() {
       }
       const sample = await buildSampleProject();
       if (active) {
+        setCustomPresets(savedPresets);
         setProject(sample);
         setSaveStatus("saved");
         setBooting(false);

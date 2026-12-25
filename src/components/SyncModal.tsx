@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { RefreshCw, X } from "lucide-react";
 import { AdjustmentBlockSelection, SyncOptions } from "@/types/editor";
 
@@ -32,6 +32,15 @@ export function SyncModal({
     zones: false,
   });
   const [includeLayerStructure, setIncludeLayerStructure] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 

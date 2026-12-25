@@ -130,9 +130,7 @@ export function StudioEditor() {
   const [syncing, setSyncing] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [aiMode, setAiMode] = useState<"mediapipe" | "simulated">("mediapipe");
-  const [customPresets, setCustomPresets] = useState<StudioPreset[]>(() =>
-    typeof window !== "undefined" ? loadCustomPresets() : []
-  );
+  const [customPresets, setCustomPresets] = useState<StudioPreset[]>([]);
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
   const [maskHistoryMeta, setMaskHistoryMeta] = useState<
     Record<string, { canUndo: boolean; canRedo: boolean }>
@@ -179,13 +177,15 @@ export function StudioEditor() {
     []
   );
 
-  // Initial load: localStorage sidecar -> fallback to bundled sample session
+  // Initial load: localStorage sidecar + custom presets -> fallback to bundled sample session
   useEffect(() => {
     let active = true;
     (async () => {
+      const savedPresets = loadCustomPresets();
       const saved = loadProjectFromLocalStorage();
       if (saved && saved.photos.length > 0) {
         if (active) {
+          setCustomPresets(savedPresets);
           setProject(saved);
           setSaveStatus("saved");
           setBooting(false);
@@ -194,6 +194,7 @@ export function StudioEditor() {
       }
       const sample = await buildSampleProject();
       if (active) {
+        setCustomPresets(savedPresets);
         setProject(sample);
         setSaveStatus("saved");
         setBooting(false);

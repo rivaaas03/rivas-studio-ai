@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Download, X } from "lucide-react";
 import { ExportFormat, PhotoAsset } from "@/types/editor";
 import { PrecisionSlider } from "./PrecisionSlider";
@@ -66,6 +66,15 @@ export function ExportModal({
   const [format, setFormat] = useState<ExportFormat>("image/jpeg");
   const [quality, setQuality] = useState(95);
   const [maxEdge, setMaxEdge] = useState(0);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !exporting) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, exporting, onClose]);
 
   if (!open || !photo) return null;
 

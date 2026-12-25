@@ -142,12 +142,22 @@ export async function POST(req: Request) {
 
     // 2. If queued, poll status_url until COMPLETED (up to ~48s within Vercel maxDuration=60)
     if (!resultData.images?.[0]?.url && !resultData.image?.url && requestId) {
+      const fallbackStatusUrl = `https://queue.fal.run/${model}/requests/${encodeURIComponent(
+        requestId
+      )}/status`;
+      const fallbackResponseUrl = `https://queue.fal.run/${model}/requests/${encodeURIComponent(
+        requestId
+      )}`;
       const statusUrl =
-        submitData.status_url ||
-        `https://queue.fal.run/${model}/requests/${encodeURIComponent(requestId)}/status`;
+        typeof submitData.status_url === "string" &&
+        submitData.status_url.startsWith("https://queue.fal.run/")
+          ? submitData.status_url
+          : fallbackStatusUrl;
       const responseUrl =
-        submitData.response_url ||
-        `https://queue.fal.run/${model}/requests/${encodeURIComponent(requestId)}`;
+        typeof submitData.response_url === "string" &&
+        submitData.response_url.startsWith("https://queue.fal.run/")
+          ? submitData.response_url
+          : fallbackResponseUrl;
 
       const deadline = Date.now() + 48_000;
       let completed = false;

@@ -360,6 +360,7 @@ export function CanvasViewport({
         window.cancelAnimationFrame(histogramRafRef.current);
         histogramRafRef.current = null;
       }
+      histogramTokenRef.current += 1;
     };
   }, []);
 
