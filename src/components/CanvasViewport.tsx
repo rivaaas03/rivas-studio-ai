@@ -711,7 +711,7 @@ export function CanvasViewport({
   if (!photo) {
     return (
       <div
-        className={`c1-backdrop-grid relative flex flex-1 flex-col items-center justify-center p-8 transition-colors ${
+        className={`c1-backdrop-grid relative flex min-h-0 flex-1 flex-col items-center justify-center p-8 transition-colors ${
           isDragOverFile ? "bg-[#1a1815]" : ""
         }`}
         onDragOver={(e) => {
@@ -1155,16 +1155,16 @@ export function CanvasViewport({
             type="button"
             id="btn-smart-zoom"
             onClick={() => toggleSmartZoomAtPoint()}
-            title="Alternar entre 100% y Ajustar al lienzo (Fit) · doble clic en la foto"
+            title="Alternar entre 200% (2×) y Ajustar al lienzo (Fit) · doble clic en la foto"
             className={`shrink-0 rounded-[7.5px] px-2 py-0.5 font-mono text-[11px] font-normal tracking-[-0.006em] transition-colors ${
               zoom > 1.05
                 ? "text-[#fc5f2b]"
                 : "text-[#a1a1aa] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
             }`}
           >
-            {zoom > 1.05 ? "Fit" : "100%"}
+            {zoom > 1.05 ? "Fit" : "2×"}
           </button>
-          {(zoom !== 1 || pan.x !== 0 || pan.y !== 0) && (
+          {(pan.x !== 0 || pan.y !== 0 || (zoom !== 1 && zoom <= 1.05)) && (
             <button
               type="button"
               onClick={resetView}

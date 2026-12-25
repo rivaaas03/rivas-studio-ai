@@ -297,7 +297,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
     MODE_TABS.find((t) => t.id === activeMode)?.label ?? "Revelado";
 
   return (
-    <aside className="flex h-full w-full shrink-0 flex-col overflow-x-hidden border-t border-white/[0.06] bg-[#121212] select-none lg:w-[312px] lg:border-l lg:border-t-0">
+    <aside className="flex h-full min-h-0 w-full shrink-0 flex-col overflow-x-hidden border-t border-white/[0.06] bg-[#121212] select-none lg:w-[312px] lg:border-l lg:border-t-0">
       {/* Layer Context Header */}
       <div className="flex h-9 shrink-0 items-center justify-between border-b border-white/[0.06] bg-[#1a1a1a] px-3">
         <div className="flex items-center gap-1.5">
@@ -394,7 +394,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
       </div>
 
       {/* Scrollable Active Mode Body */}
-      <div className="c1-scroll flex-1 overflow-y-auto overflow-x-hidden">
+      <div className="c1-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
         {/* =======================================================
             MODE 1: REVELADO (Balance, Tono, Presencia)
             ======================================================= */}
