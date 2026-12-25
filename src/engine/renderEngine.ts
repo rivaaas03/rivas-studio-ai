@@ -1340,6 +1340,7 @@ export function computePhotoRenderKey(photo: PhotoAsset, viewMode = "split"): st
     l.mask.feather ?? 0,
     l.mask.expand ?? 0,
     l.mask.dataUrl.length,
+    l.aiFill?.imageDataUrl.length ?? 0,
   ]);
   return JSON.stringify([photo.id, photo.src.length, viewMode, layersSig]);
 }
@@ -1493,6 +1494,7 @@ export async function renderPhotoToCanvas(
         }
         if (!layer.visible || layer.opacity <= 0) continue;
 
+        const hasAiFill = Boolean(layer.aiFill?.imageDataUrl);
         const needsDevelop = hasDevelopAdjustments(layer.develop);
         const needsCurves = hasCurvesAdjustments(layer.curves);
         const needsColorWheels = hasColorWheelsAdjustments(layer.colorWheels);
@@ -1502,6 +1504,7 @@ export async function renderPhotoToCanvas(
         const needsZones = hasZoneAdjustments(layer.zoneParams);
 
         if (
+          !hasAiFill &&
           !needsDevelop &&
           !needsCurves &&
           !needsColorWheels &&
@@ -1518,13 +1521,35 @@ export async function renderPhotoToCanvas(
         workCtx.globalAlpha = 1;
         workCtx.clearRect(0, 0, targetW, targetH);
 
+        let aiBaseLoaded = false;
+        if (hasAiFill && layer.aiFill?.imageDataUrl) {
+          try {
+            const aiImg = await getCachedImage(layer.aiFill.imageDataUrl);
+            if (options?.isStale?.()) {
+              return {
+                width: targetW,
+                height: targetH,
+                layersApplied,
+                renderVersion: globalRenderVersion,
+                pixelsModified: false,
+                meanDelta: 0,
+                stale: true,
+              };
+            }
+            workCtx.drawImage(aiImg, 0, 0, targetW, targetH);
+            aiBaseLoaded = true;
+          } catch (err) {
+            console.warn("No se pudo cargar la capa IA:", err);
+          }
+        }
+
         const preferWebGL = options?.preferWebGL !== false;
         let gpuApplied = false;
 
         // Progressive WebGL2 GPU shader pass: Develop + 1D LUT Tone Curves + 3-Way Color Wheels
         if (preferWebGL && (needsDevelop || needsCurves || needsColorWheels)) {
           const glCanvas = runWebGLColorPass({
-            source: outputCanvas,
+            source: aiBaseLoaded ? workCanvas : outputCanvas,
             width: targetW,
             height: targetH,
             develop: needsDevelop ? layer.develop : null,
@@ -1537,7 +1562,7 @@ export async function renderPhotoToCanvas(
           }
         }
 
-        if (!gpuApplied) {
+        if (!gpuApplied && !aiBaseLoaded) {
           workCtx.drawImage(outputCanvas, 0, 0, targetW, targetH);
         }
 
@@ -1548,7 +1573,7 @@ export async function renderPhotoToCanvas(
         // Reusable ImageData buffer pass for Canvas 2D fallback and/or HSL Color Editor
         if (needsCpuDevelop || needsCpuCurves || needsCpuWheels || needsColorEditor) {
           let workingImg: ImageData;
-          if (!gpuApplied && layersApplied === 0) {
+          if (!gpuApplied && !aiBaseLoaded && layersApplied === 0) {
             const srcKey = `${photo.src.length}:${photo.src.slice(0, 64)}:${targetW}x${targetH}`;
             let cachedSrc = sourcePixelsCache.get(srcKey);
             if (!cachedSrc || cachedSrc.width !== targetW || cachedSrc.height !== targetH) {

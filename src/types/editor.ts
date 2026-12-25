@@ -7,7 +7,15 @@ export type BlendMode =
 
 export type ZoneId = "skin" | "eyes" | "clothing" | "background";
 
-export type LayerType = "color" | ZoneId;
+export type LayerType = "color" | "ai-fill" | ZoneId;
+
+export interface AiFillData {
+  prompt: string;
+  /** Base64 dataURL returned by Gemini image editing API */
+  imageDataUrl: string;
+  model?: string;
+  createdAt: string;
+}
 
 export type ViewMode = "split" | "side-by-side" | "result";
 
@@ -219,6 +227,8 @@ export interface EditorLayer {
   effects: EffectsParams;
   /** Optional zone-specific Evoto-style retouch parameters */
   zoneParams: ZoneParamsMap;
+  /** Optional non-destructive Gemini Generative Fill image data clipped by mask */
+  aiFill?: AiFillData;
   /** Non-destructive mask attached to this layer */
   mask: LayerMask;
   createdAt: string;

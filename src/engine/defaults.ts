@@ -1,4 +1,5 @@
 import {
+  AiFillData,
   BlendMode,
   BrushToolState,
   ColorEditorParams,
@@ -80,6 +81,12 @@ export const LAYER_TYPE_META: Record<
     label: "Color / Luz",
     shortLabel: "Color",
     description: "Ajustes globales o enmascarados de revelado, curvas y tono",
+    badgeColor: "#fc5f2b",
+  },
+  "ai-fill": {
+    label: "Relleno IA",
+    shortLabel: "IA",
+    description: "Edición generativa no destructiva con máscara (Gemini)",
     badgeColor: "#fc5f2b",
   },
   skin: {
@@ -277,11 +284,13 @@ export function createDefaultLayer(
     detail?: Partial<DetailParams>;
     effects?: Partial<EffectsParams>;
     zoneParams?: Partial<ZoneParamsMap>;
+    aiFill?: AiFillData;
     opacity?: number;
     blendMode?: BlendMode;
   }
 ): EditorLayer {
   const meta = LAYER_TYPE_META[type];
+  const isZoneType = type !== "color" && type !== "ai-fill";
   const mask: LayerMask = options?.mask ?? {
     enabled: type !== "color",
     overlayVisible: false,
@@ -291,7 +300,7 @@ export function createDefaultLayer(
     feather: 0,
     expand: 0,
     source: "full",
-    zone: type === "color" ? undefined : (type as ZoneId),
+    zone: isZoneType ? (type as ZoneId) : undefined,
     revision: 1,
   };
 
@@ -317,6 +326,7 @@ export function createDefaultLayer(
         ...(options?.zoneParams?.background ?? {}),
       },
     },
+    aiFill: options?.aiFill,
     mask,
     createdAt: new Date().toISOString(),
   };
@@ -408,6 +418,7 @@ export function hasZoneAdjustments(z: ZoneParamsMap, zone?: ZoneId): boolean {
 export function isLayerEdited(layer: EditorLayer): boolean {
   if (!layer.visible || layer.opacity <= 0) return false;
   return (
+    Boolean(layer.aiFill?.imageDataUrl) ||
     hasDevelopAdjustments(layer.develop) ||
     hasCurvesAdjustments(layer.curves) ||
     hasColorWheelsAdjustments(layer.colorWheels) ||
@@ -422,10 +433,11 @@ export function cloneLayerForSync(
   source: EditorLayer,
   targetMaskFallback?: LayerMask
 ): EditorLayer {
-  const isZone = source.type !== "color";
+  const isZone = source.type !== "color" && source.type !== "ai-fill";
   return {
     ...source,
     id: uid("lyr"),
+    aiFill: undefined,
     develop: { ...source.develop },
     curves: cloneCurves(source.curves),
     colorWheels: cloneColorWheels(source.colorWheels),

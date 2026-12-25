@@ -25,6 +25,7 @@ import {
   renderPhotoToCanvas,
 } from "@/engine/renderEngine";
 import { clamp } from "@/lib/utils";
+import { GenerativeFillBar } from "./GenerativeFillBar";
 
 interface CanvasViewportProps {
   photo: PhotoAsset | null;
@@ -36,6 +37,12 @@ interface CanvasViewportProps {
   isPresetPreview?: boolean;
   showShadowClipping?: boolean;
   showHighlightClipping?: boolean;
+  generativeFillVisible?: boolean;
+  generativeFillLoading?: boolean;
+  generativeFillError?: string | null;
+  onGenerativeFillSubmit?: (prompt: string) => void;
+  onGenerativeFillDismissError?: () => void;
+  onGenerativeFillClose?: () => void;
   onSplitChange: (pos: number) => void;
   onToggleActiveMaskOverlay: () => void;
   onHistogramUpdate: (data: HistogramData) => void;
@@ -56,6 +63,12 @@ export function CanvasViewport({
   isPresetPreview = false,
   showShadowClipping = false,
   showHighlightClipping = false,
+  generativeFillVisible = false,
+  generativeFillLoading = false,
+  generativeFillError = null,
+  onGenerativeFillSubmit,
+  onGenerativeFillDismissError,
+  onGenerativeFillClose,
   onSplitChange,
   onToggleActiveMaskOverlay,
   onHistogramUpdate,
@@ -870,6 +883,18 @@ export function CanvasViewport({
           </div>
         )}
 
+        {/* Photoshop-style Generative Fill Floating Prompt Bar */}
+        {onGenerativeFillSubmit && onGenerativeFillDismissError && (
+          <GenerativeFillBar
+            visible={generativeFillVisible}
+            generating={generativeFillLoading}
+            error={generativeFillError}
+            onGenerate={onGenerativeFillSubmit}
+            onDismissError={onGenerativeFillDismissError}
+            onClose={onGenerativeFillClose}
+          />
+        )}
+
         {/* Contained Floating Pill Toolbar (#18181b, rounded-[15px]) */}
         <div className="absolute bottom-2 left-1/2 z-20 flex max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-0.5 overflow-x-auto rounded-[15px] border border-white/[0.08] bg-[#18181b]/95 px-2 py-1 shadow-[0_2px_2px_rgba(0,0,0,0.05)] backdrop-blur-md [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:bottom-3 lg:gap-1 lg:px-2.5 lg:py-1.5">
           <span className="hidden max-w-[110px] truncate pr-1 font-mono text-[11px] font-normal tracking-[-0.006em] text-[#71717a] lg:inline">
@@ -925,8 +950,8 @@ export function CanvasViewport({
           </button>
 
           {brush.active && (
-            <span className="inline-flex items-center gap-1 rounded-[7.5px] bg-[#fc5f2b]/14 px-2 py-0.5 text-[11px] text-[#fc5f2b]">
-              <Brush className="h-2.5 w-2.5" />
+            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[7.5px] bg-[#fc5f2b]/14 px-2 py-0.5 text-[11px] text-[#fc5f2b]">
+              <Brush className="h-2.5 w-2.5 shrink-0" />
               {brush.mode === "paint" ? "Pincel +" : "Borrador −"}
             </span>
           )}

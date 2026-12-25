@@ -53,6 +53,7 @@ interface LayerStackPanelProps {
 
 const LAYER_ICONS: Record<LayerType, React.ComponentType<{ className?: string }>> = {
   color: SlidersHorizontal,
+  "ai-fill": Wand2,
   skin: Sparkles,
   eyes: Eye,
   clothing: Shirt,

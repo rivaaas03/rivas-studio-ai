@@ -101,6 +101,20 @@ function normalizeLayer(
         ...(raw.zoneParams?.background ?? {}),
       },
     },
+    aiFill:
+      raw.aiFill &&
+      typeof raw.aiFill.imageDataUrl === "string" &&
+      raw.aiFill.imageDataUrl.startsWith("data:image/")
+        ? {
+            prompt: typeof raw.aiFill.prompt === "string" ? raw.aiFill.prompt : "Relleno IA",
+            imageDataUrl: raw.aiFill.imageDataUrl,
+            model: typeof raw.aiFill.model === "string" ? raw.aiFill.model : undefined,
+            createdAt:
+              typeof raw.aiFill.createdAt === "string"
+                ? raw.aiFill.createdAt
+                : new Date().toISOString(),
+          }
+        : undefined,
     mask: {
       enabled: raw.mask?.enabled ?? false,
       overlayVisible: raw.mask?.overlayVisible ?? false,

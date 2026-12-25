@@ -137,6 +137,9 @@ export function StudioEditor() {
   const [maskHistoryMeta, setMaskHistoryMeta] = useState<
     Record<string, { canUndo: boolean; canRedo: boolean }>
   >({});
+  const [genFillLoading, setGenFillLoading] = useState(false);
+  const [genFillError, setGenFillError] = useState<string | null>(null);
+  const [genFillDismissed, setGenFillDismissed] = useState(false);
 
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const activeProviderId =
@@ -145,6 +148,16 @@ export function StudioEditor() {
   // Per-layer mask undo/redo snapshot stacks kept in memory (up to 24 snapshots each)
   const maskHistoryRef = useRef<
     Map<string, { undo: string[]; redo: string[] }>
+  >(new Map());
+  // Per-photo layer stack undo/redo snapshots (used by Generative Fill so Ctrl+Z removes/restores layers)
+  const layerHistoryRef = useRef<
+    Map<
+      string,
+      {
+        undo: Array<{ layers: EditorLayer[]; selectedLayerId: string | null }>;
+        redo: Array<{ layers: EditorLayer[]; selectedLayerId: string | null }>;
+      }
+    >
   >(new Map());
   // Per-(layerId:inspectorMode) previous-state stacks for Anterior / Restaurar footer actions
   const modeHistoryRef = useRef<Map<string, EditorLayer[]>>(new Map());
@@ -413,7 +426,7 @@ export function StudioEditor() {
       if (!activePhoto) return;
       const meta = LAYER_TYPE_META[type];
       let mask = undefined;
-      if (type !== "color") {
+      if (type !== "color" && type !== "ai-fill") {
         setSegmentingZone(type);
         try {
           const seg = await segmentImageZone(activePhoto.src, type, {
@@ -564,6 +577,7 @@ export function StudioEditor() {
         brush,
         aspect
       );
+      setGenFillDismissed(false);
       handleUpdateLayer(selectedLayer.id, (l) => ({
         ...l,
         mask: { ...updatedMask, overlayVisible: l.mask.overlayVisible },
@@ -1323,6 +1337,7 @@ export function StudioEditor() {
       if (replaceStructure) {
         const newLayers: EditorLayer[] = [];
         for (const sl of srcLayers) {
+          if (sl.type === "ai-fill") continue;
           let mask = sl.mask;
           if (blocks.zones && sl.type !== "color") {
             const seg = await segmentImageZone(target.src, sl.type, {
@@ -1659,6 +1674,184 @@ export function StudioEditor() {
     pushToast("Sesión de prueba restaurada.", "info");
   }, [pushToast]);
 
+  const pushLayerStackSnapshot = useCallback((photo: PhotoAsset) => {
+    const entry = layerHistoryRef.current.get(photo.id) ?? { undo: [], redo: [] };
+    entry.undo = [
+      ...entry.undo.slice(-15),
+      {
+        layers: photo.layers.map(cloneLayerSnapshot),
+        selectedLayerId: photo.selectedLayerId,
+      },
+    ];
+    entry.redo = [];
+    layerHistoryRef.current.set(photo.id, entry);
+  }, [cloneLayerSnapshot]);
+
+  const handleUndoLayerStack = useCallback((): boolean => {
+    if (!activePhoto) return false;
+    const entry = layerHistoryRef.current.get(activePhoto.id);
+    if (!entry || entry.undo.length === 0) return false;
+    const prev = entry.undo[entry.undo.length - 1];
+    entry.undo = entry.undo.slice(0, -1);
+    entry.redo = [
+      ...entry.redo.slice(-15),
+      {
+        layers: activePhoto.layers.map(cloneLayerSnapshot),
+        selectedLayerId: activePhoto.selectedLayerId,
+      },
+    ];
+    layerHistoryRef.current.set(activePhoto.id, entry);
+    updateActivePhoto((p) => ({
+      ...p,
+      layers: prev.layers.map(cloneLayerSnapshot),
+      selectedLayerId: prev.selectedLayerId,
+    }));
+    pushToast("Capa deshecha.", "info");
+    return true;
+  }, [activePhoto, cloneLayerSnapshot, pushToast, updateActivePhoto]);
+
+  const handleRedoLayerStack = useCallback((): boolean => {
+    if (!activePhoto) return false;
+    const entry = layerHistoryRef.current.get(activePhoto.id);
+    if (!entry || entry.redo.length === 0) return false;
+    const next = entry.redo[entry.redo.length - 1];
+    entry.redo = entry.redo.slice(0, -1);
+    entry.undo = [
+      ...entry.undo.slice(-15),
+      {
+        layers: activePhoto.layers.map(cloneLayerSnapshot),
+        selectedLayerId: activePhoto.selectedLayerId,
+      },
+    ];
+    layerHistoryRef.current.set(activePhoto.id, entry);
+    updateActivePhoto((p) => ({
+      ...p,
+      layers: next.layers.map(cloneLayerSnapshot),
+      selectedLayerId: next.selectedLayerId,
+    }));
+    pushToast("Capa rehecha.", "info");
+    return true;
+  }, [activePhoto, cloneLayerSnapshot, pushToast, updateActivePhoto]);
+
+  const handleDismissGenFillError = useCallback(() => setGenFillError(null), []);
+  const handleCloseGenFill = useCallback(() => {
+    setGenFillError(null);
+    setGenFillDismissed(true);
+  }, []);
+
+  const handleGenerativeFill = useCallback(
+    async (prompt: string) => {
+      if (!activePhoto || !selectedLayer) return;
+      const maskDataUrl = selectedLayer.mask.dataUrl;
+      if (!maskDataUrl) {
+        setGenFillError("Pinta primero una zona con el Pincel.");
+        return;
+      }
+
+      setGenFillLoading(true);
+      setGenFillError(null);
+      try {
+        // Export current composite (<= 1280px, no red mask overlay) so Gemini matches lighting & color
+        const imageDataUrl = await exportRenderedPhoto(
+          activePhoto,
+          "image/jpeg",
+          0.9,
+          1280
+        );
+
+        const res = await fetch("/api/ai-generative-fill", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            imageDataUrl,
+            maskDataUrl,
+            prompt,
+          }),
+        });
+
+        const rawText = await res.text();
+        let payload: {
+          imageDataUrl?: string;
+          model?: string;
+          error?: string;
+        } = {};
+        try {
+          payload = JSON.parse(rawText) as typeof payload;
+        } catch {
+          payload = {};
+        }
+
+        if (!res.ok || !payload.imageDataUrl) {
+          const msg =
+            payload.error ||
+            `No se pudo generar la edición con IA (HTTP ${res.status}).`;
+          setGenFillError(msg);
+          pushToast(msg, "error");
+          return;
+        }
+
+        // Snapshot layer stack before inserting so Ctrl/Cmd+Z cleanly removes the AI layer
+        pushLayerStackSnapshot(activePhoto);
+
+        const shortPrompt =
+          prompt.length > 26 ? `${prompt.slice(0, 26).trim()}…` : prompt;
+
+        const newLayer = createDefaultLayer("ai-fill", {
+          name: `IA — ${shortPrompt}`,
+          opacity: 100,
+          blendMode: "normal",
+          aiFill: {
+            prompt,
+            imageDataUrl: payload.imageDataUrl,
+            model: payload.model,
+            createdAt: new Date().toISOString(),
+          },
+          mask: {
+            ...selectedLayer.mask,
+            enabled: true,
+            overlayVisible: false,
+            feather: Math.max(12, selectedLayer.mask.feather ?? 0),
+            revision: selectedLayer.mask.revision + 1,
+          },
+        });
+
+        updateActivePhoto((p) => {
+          const nextLayers = p.layers.map((l) =>
+            l.id === selectedLayer.id
+              ? { ...l, mask: { ...l.mask, overlayVisible: false } }
+              : l
+          );
+          const idx = nextLayers.findIndex((l) => l.id === selectedLayer.id);
+          const insertAt = idx >= 0 ? idx + 1 : nextLayers.length;
+          nextLayers.splice(insertAt, 0, newLayer);
+          return {
+            ...p,
+            layers: nextLayers,
+            selectedLayerId: newLayer.id,
+          };
+        });
+
+        setBrush((b) => ({ ...b, active: false }));
+        setGenFillError(null);
+        pushToast(`Capa "${newLayer.name}" añadida. Ctrl+Z para deshacer.`, "success");
+      } catch (err) {
+        console.error(err);
+        const msg = "Error de conexión al llamar a Relleno Generativo IA.";
+        setGenFillError(msg);
+        pushToast(msg, "error");
+      } finally {
+        setGenFillLoading(false);
+      }
+    },
+    [
+      activePhoto,
+      pushLayerStackSnapshot,
+      pushToast,
+      selectedLayer,
+      updateActivePhoto,
+    ]
+  );
+
   // Useful studio keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1670,10 +1863,23 @@ export function StudioEditor() {
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
-        if (brush.active && selectedLayer) {
-          e.preventDefault();
-          if (e.shiftKey) handleRedoMask();
-          else handleUndoMask();
+        const maskEntry = selectedLayer
+          ? maskHistoryRef.current.get(selectedLayer.id)
+          : undefined;
+        if (e.shiftKey) {
+          if (brush.active && selectedLayer && maskEntry && maskEntry.redo.length > 0) {
+            e.preventDefault();
+            handleRedoMask();
+          } else if (handleRedoLayerStack()) {
+            e.preventDefault();
+          }
+        } else {
+          if (brush.active && selectedLayer && maskEntry && maskEntry.undo.length > 0) {
+            e.preventDefault();
+            handleUndoMask();
+          } else if (handleUndoLayerStack()) {
+            e.preventDefault();
+          }
         }
         return;
       }
@@ -1695,9 +1901,14 @@ export function StudioEditor() {
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
-        if (brush.active && selectedLayer) {
+        const maskEntry = selectedLayer
+          ? maskHistoryRef.current.get(selectedLayer.id)
+          : undefined;
+        if (brush.active && selectedLayer && maskEntry && maskEntry.redo.length > 0) {
           e.preventDefault();
           handleRedoMask();
+        } else if (handleRedoLayerStack()) {
+          e.preventDefault();
         }
         return;
       }
@@ -1713,8 +1924,10 @@ export function StudioEditor() {
     activePhoto,
     brush.active,
     clipboardAdj,
+    handleRedoLayerStack,
     handleRedoMask,
     handleToggleActiveMaskOverlay,
+    handleUndoLayerStack,
     handleUndoMask,
     pushToast,
     selectedLayer,
@@ -1924,6 +2137,19 @@ export function StudioEditor() {
             isPresetPreview={Boolean(previewPreset)}
             showShadowClipping={showShadowClipping}
             showHighlightClipping={showHighlightClipping}
+            generativeFillVisible={Boolean(
+              activePhoto &&
+                selectedLayer &&
+                brush.active &&
+                selectedLayer.mask.dataUrl &&
+                (selectedLayer.mask.source === "brush" || selectedLayer.mask.enabled) &&
+                !genFillDismissed
+            )}
+            generativeFillLoading={genFillLoading}
+            generativeFillError={genFillError}
+            onGenerativeFillSubmit={handleGenerativeFill}
+            onGenerativeFillDismissError={handleDismissGenFillError}
+            onGenerativeFillClose={handleCloseGenFill}
             onSplitChange={setSplitPosition}
             onToggleActiveMaskOverlay={handleToggleActiveMaskOverlay}
             onHistogramUpdate={setHistogram}
