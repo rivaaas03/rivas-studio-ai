@@ -11,6 +11,7 @@ import {
   DevelopParams,
   EditorLayer,
   EffectsParams,
+  HueCurvesParams,
   LayerMask,
   LayerType,
   ZoneId,
@@ -18,6 +19,7 @@ import {
 } from "@/types/editor";
 import { uid } from "@/lib/utils";
 import { createDefaultCurves, isIdentityCurve } from "./curveUtils";
+import { cloneHueCurves, hasHueCurvesAdjustments } from "./hueCurveUtils";
 
 export const BLEND_MODES: { value: BlendMode; label: string }[] = [
   { value: "normal", label: "Normal" },
@@ -222,6 +224,7 @@ export function createDefaultColorWheels(): ColorWheelsParams {
     shadows: { x: 0, y: 0, luminance: 0 },
     midtones: { x: 0, y: 0, luminance: 0 },
     highlights: { x: 0, y: 0, luminance: 0 },
+    offset: { x: 0, y: 0, luminance: 0 },
   };
 }
 
@@ -245,6 +248,7 @@ export function cloneColorWheels(cw?: Partial<ColorWheelsParams>): ColorWheelsPa
     shadows: clampWheel(cw?.shadows),
     midtones: clampWheel(cw?.midtones),
     highlights: clampWheel(cw?.highlights),
+    offset: clampWheel(cw?.offset),
   };
 }
 
@@ -280,6 +284,7 @@ export function createDefaultLayer(
     develop?: Partial<DevelopParams>;
     curves?: CurvesParams;
     colorWheels?: Partial<ColorWheelsParams>;
+    hueCurves?: Partial<HueCurvesParams>;
     colorEditor?: ColorEditorParams;
     detail?: Partial<DetailParams>;
     effects?: Partial<EffectsParams>;
@@ -314,6 +319,7 @@ export function createDefaultLayer(
     develop: { ...DEFAULT_DEVELOP, ...(options?.develop ?? {}) },
     curves: cloneCurves(options?.curves),
     colorWheels: cloneColorWheels(options?.colorWheels),
+    hueCurves: cloneHueCurves(options?.hueCurves),
     colorEditor: cloneColorEditor(options?.colorEditor),
     detail: { ...DEFAULT_DETAIL, ...(options?.detail ?? {}) },
     effects: { ...DEFAULT_EFFECTS, ...(options?.effects ?? {}) },
@@ -363,7 +369,12 @@ export function hasColorWheelsAdjustments(cw?: ColorWheelsParams): boolean {
   const active = (w?: { x: number; y: number; luminance: number }) =>
     Boolean(w) &&
     (Math.hypot(w!.x, w!.y) > 0.004 || Math.abs(w!.luminance) > 0.1);
-  return active(cw.shadows) || active(cw.midtones) || active(cw.highlights);
+  return (
+    active(cw.shadows) ||
+    active(cw.midtones) ||
+    active(cw.highlights) ||
+    active(cw.offset)
+  );
 }
 
 export function hasColorEditorAdjustments(ce?: ColorEditorParams): boolean {
@@ -422,6 +433,7 @@ export function isLayerEdited(layer: EditorLayer): boolean {
     hasDevelopAdjustments(layer.develop) ||
     hasCurvesAdjustments(layer.curves) ||
     hasColorWheelsAdjustments(layer.colorWheels) ||
+    hasHueCurvesAdjustments(layer.hueCurves) ||
     hasColorEditorAdjustments(layer.colorEditor) ||
     hasDetailAdjustments(layer.detail) ||
     hasEffectsAdjustments(layer.effects) ||
@@ -441,6 +453,7 @@ export function cloneLayerForSync(
     develop: { ...source.develop },
     curves: cloneCurves(source.curves),
     colorWheels: cloneColorWheels(source.colorWheels),
+    hueCurves: cloneHueCurves(source.hueCurves),
     colorEditor: cloneColorEditor(source.colorEditor),
     detail: { ...DEFAULT_DETAIL, ...(source.detail ?? {}) },
     effects: { ...DEFAULT_EFFECTS, ...(source.effects ?? {}) },

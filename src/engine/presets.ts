@@ -174,7 +174,17 @@ export function createPresetFromLayer(name: string, layer: EditorLayer): StudioP
       shadows: { ...layer.colorWheels.shadows },
       midtones: { ...layer.colorWheels.midtones },
       highlights: { ...layer.colorWheels.highlights },
+      offset: layer.colorWheels.offset
+        ? { ...layer.colorWheels.offset }
+        : { x: 0, y: 0, luminance: 0 },
     },
+    hueCurves: layer.hueCurves
+      ? {
+          hueVsHue: layer.hueCurves.hueVsHue.map((p) => ({ ...p })),
+          hueVsSat: layer.hueCurves.hueVsSat.map((p) => ({ ...p })),
+          hueVsLum: layer.hueCurves.hueVsLum.map((p) => ({ ...p })),
+        }
+      : { hueVsHue: [], hueVsSat: [], hueVsLum: [] },
     colorEditor: {
       skinToneMode: layer.colorEditor.skinToneMode,
       skinUniformity: layer.colorEditor.skinUniformity,

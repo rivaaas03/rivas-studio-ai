@@ -1,6 +1,16 @@
-import { ColorWheelsParams, CurvesParams, DevelopParams } from "@/types/editor";
+import {
+  ColorWheelsParams,
+  CurvesParams,
+  DevelopParams,
+  HueCurvesParams,
+} from "@/types/editor";
 import { wheelValueToChromaOffset } from "./colorWheelUtils";
 import { buildCurveLut, isIdentityCurve } from "./curveUtils";
+import {
+  hasHueCurvesAdjustments,
+  isIdentityHueCurve,
+  packHueCurvesTextureData,
+} from "./hueCurveUtils";
 
 const VERTEX_SHADER = `#version 300 es
 in vec2 a_pos;
@@ -20,6 +30,7 @@ out vec4 outColor;
 uniform sampler2D u_image;
 uniform sampler2D u_curveTex; // 256x1 RGBA = (rgb, r, g, b)
 uniform sampler2D u_lumaCurveTex; // 256x1 R = luma
+uniform sampler2D u_hueCurveTex; // 256x1 RGBA = (hueVsHue, hueVsSat, hueVsLum, 1)
 
 uniform int u_hasDevelop;
 uniform float u_expMult;
@@ -39,9 +50,16 @@ uniform int u_hasWheels;
 uniform int u_hasSh;
 uniform int u_hasMid;
 uniform int u_hasHi;
+uniform int u_hasOff;
 uniform vec3 u_shDelta;
 uniform vec3 u_midDelta;
 uniform vec3 u_hiDelta;
+uniform vec3 u_offDelta;
+
+uniform int u_hasHueCurves;
+uniform int u_hasHueVsHue;
+uniform int u_hasHueVsSat;
+uniform int u_hasHueVsLum;
 
 uniform int u_hasCurveLuma;
 uniform int u_hasCurveRgb;
@@ -57,6 +75,45 @@ float applySoftDelta(float ch, float delta) {
     return ch + delta * (0.15 + ch * 0.85);
   }
   return ch;
+}
+
+vec3 rgbToHsl(vec3 c) {
+  float maxC = max(c.r, max(c.g, c.b));
+  float minC = min(c.r, min(c.g, c.b));
+  float d = maxC - minC;
+  float l = (maxC + minC) * 0.5;
+  if (d < 0.00001) {
+    return vec3(0.0, 0.0, l);
+  }
+  float s = l > 0.5 ? d / (2.0 - maxC - minC) : d / (maxC + minC);
+  float h = 0.0;
+  if (maxC == c.r) {
+    h = (c.g - c.b) / d + (c.g < c.b ? 6.0 : 0.0);
+  } else if (maxC == c.g) {
+    h = (c.b - c.r) / d + 2.0;
+  } else {
+    h = (c.r - c.g) / d + 4.0;
+  }
+  return vec3(fract(h / 6.0), clamp(s, 0.0, 1.0), clamp(l, 0.0, 1.0));
+}
+
+float hueToRgb(float p, float q, float t) {
+  float tt = fract(t);
+  if (tt < 1.0 / 6.0) return p + (q - p) * 6.0 * tt;
+  if (tt < 0.5) return q;
+  if (tt < 2.0 / 3.0) return p + (q - p) * (2.0 / 3.0 - tt) * 6.0;
+  return p;
+}
+
+vec3 hslToRgb(vec3 hsl) {
+  if (hsl.y < 0.00001) return vec3(hsl.z);
+  float q = hsl.z < 0.5 ? hsl.z * (1.0 + hsl.y) : hsl.z + hsl.y - hsl.z * hsl.y;
+  float p = 2.0 * hsl.z - q;
+  return vec3(
+    hueToRgb(p, q, hsl.x + 1.0 / 3.0),
+    hueToRgb(p, q, hsl.x),
+    hueToRgb(p, q, hsl.x - 1.0 / 3.0)
+  );
 }
 
 void main() {
@@ -179,9 +236,34 @@ void main() {
       float wHi = smoothstep(0.42, 1.0, luma);
       delta += u_hiDelta * wHi;
     }
+    if (u_hasOff == 1) {
+      delta += u_offDelta;
+    }
     r = clamp(applySoftDelta(r, delta.r), 0.0, 1.0);
     g = clamp(applySoftDelta(g, delta.g), 0.0, 1.0);
     b = clamp(applySoftDelta(b, delta.b), 0.0, 1.0);
+  }
+
+  if (u_hasHueCurves == 1) {
+    vec3 hsl = rgbToHsl(vec3(r, g, b));
+    float chromaGuard = smoothstep(0.02, 0.14, hsl.y);
+    if (chromaGuard > 0.001) {
+      vec3 hc = texture(u_hueCurveTex, vec2(hsl.x, 0.5)).rgb * 2.0 - 1.0;
+      if (u_hasHueVsHue == 1) {
+        hsl.x = fract(hsl.x + (hc.r * (30.0 / 360.0)) * chromaGuard);
+      }
+      if (u_hasHueVsSat == 1) {
+        float satMult = clamp(1.0 + hc.g, 0.0, 2.0);
+        hsl.y = clamp(mix(hsl.y, hsl.y * satMult, chromaGuard), 0.0, 1.0);
+      }
+      if (u_hasHueVsLum == 1) {
+        hsl.z = clamp(hsl.z + hc.b * 0.25 * chromaGuard, 0.0, 1.0);
+      }
+      vec3 outRgb = hslToRgb(hsl);
+      r = clamp(outRgb.r, 0.0, 1.0);
+      g = clamp(outRgb.g, 0.0, 1.0);
+      b = clamp(outRgb.b, 0.0, 1.0);
+    }
   }
 
   outColor = vec4(r, g, b, texel.a);
@@ -195,14 +277,17 @@ interface WebGLState {
   imageTex: WebGLTexture;
   curveTex: WebGLTexture;
   lumaCurveTex: WebGLTexture;
+  hueCurveTex: WebGLTexture;
   curveData: Uint8Array;
   lumaData: Uint8Array;
+  hueData: Uint8Array;
   uniforms: Record<string, WebGLUniformLocation | null>;
   lastTexW: number;
   lastTexH: number;
   lastSourceKey: string;
   lastCurveKey: string;
   lastLumaKey: string;
+  lastHueKey: string;
   lost: boolean;
 }
 
@@ -310,8 +395,9 @@ function getWebGLState(): WebGLState | null {
   const imageTex = createLutTexture(gl);
   const curveTex = createLutTexture(gl);
   const lumaCurveTex = createLutTexture(gl);
+  const hueCurveTex = createLutTexture(gl);
   const quadBuf = gl.createBuffer();
-  if (!vao || !imageTex || !curveTex || !lumaCurveTex || !quadBuf) {
+  if (!vao || !imageTex || !curveTex || !lumaCurveTex || !hueCurveTex || !quadBuf) {
     cachedState = null;
     return null;
   }
@@ -331,6 +417,7 @@ function getWebGLState(): WebGLState | null {
     "u_image",
     "u_curveTex",
     "u_lumaCurveTex",
+    "u_hueCurveTex",
     "u_hasDevelop",
     "u_expMult",
     "u_expPos",
@@ -348,9 +435,15 @@ function getWebGLState(): WebGLState | null {
     "u_hasSh",
     "u_hasMid",
     "u_hasHi",
+    "u_hasOff",
     "u_shDelta",
     "u_midDelta",
     "u_hiDelta",
+    "u_offDelta",
+    "u_hasHueCurves",
+    "u_hasHueVsHue",
+    "u_hasHueVsSat",
+    "u_hasHueVsLum",
     "u_hasCurveLuma",
     "u_hasCurveRgb",
     "u_hasCurveR",
@@ -364,6 +457,7 @@ function getWebGLState(): WebGLState | null {
 
   const curveData = new Uint8Array(256 * 4);
   const lumaData = new Uint8Array(256 * 4);
+  const hueData = new Uint8Array(256 * 4);
   for (let i = 0; i < 256; i++) {
     const o = i * 4;
     curveData[o] = i;
@@ -374,6 +468,10 @@ function getWebGLState(): WebGLState | null {
     lumaData[o + 1] = i;
     lumaData[o + 2] = i;
     lumaData[o + 3] = 255;
+    hueData[o] = 128;
+    hueData[o + 1] = 128;
+    hueData[o + 2] = 128;
+    hueData[o + 3] = 255;
   }
 
   const state: WebGLState = {
@@ -384,14 +482,17 @@ function getWebGLState(): WebGLState | null {
     imageTex,
     curveTex,
     lumaCurveTex,
+    hueCurveTex,
     curveData,
     lumaData,
+    hueData,
     uniforms,
     lastTexW: 0,
     lastTexH: 0,
     lastSourceKey: "",
     lastCurveKey: "",
     lastLumaKey: "",
+    lastHueKey: "",
     lost: false,
   };
 
@@ -401,6 +502,7 @@ function getWebGLState(): WebGLState | null {
     state.lastSourceKey = "";
     state.lastCurveKey = "";
     state.lastLumaKey = "";
+    state.lastHueKey = "";
     cachedState = undefined;
   });
 
@@ -415,12 +517,14 @@ export interface WebGLColorPassParams {
   develop: DevelopParams | null;
   curves: CurvesParams | null;
   colorWheels: ColorWheelsParams | null;
+  hueCurves?: HueCurvesParams | null;
   /** Optional stable key identifying `source` pixels; avoids CPU->GPU upload on repeated drag frames */
   sourceCacheKey?: string;
 }
 
 /**
- * Executes Develop + Tone Curves (via 1D LUT textures) + 3-Way Color Wheels
+ * Executes Develop + Tone Curves (via 1D LUT textures) + 4-Way Color Wheels
+ * (Lift, Gamma, Gain, Offset) + Hue Curves (Hue vs Hue / Sat / Lum)
  * in a single GPU fragment shader pass. Returns the reusable WebGL canvas on
  * success, or null so the caller seamlessly falls back to Canvas 2D LUTs.
  */
@@ -428,8 +532,27 @@ export function runWebGLColorPass(params: WebGLColorPassParams): HTMLCanvasEleme
   const state = getWebGLState();
   if (!state) return null;
 
-  const { gl, canvas, program, vao, imageTex, curveTex, lumaCurveTex, uniforms } = state;
-  const { source, width, height, develop, curves, colorWheels, sourceCacheKey } = params;
+  const {
+    gl,
+    canvas,
+    program,
+    vao,
+    imageTex,
+    curveTex,
+    lumaCurveTex,
+    hueCurveTex,
+    uniforms,
+  } = state;
+  const {
+    source,
+    width,
+    height,
+    develop,
+    curves,
+    colorWheels,
+    hueCurves,
+    sourceCacheKey,
+  } = params;
 
   try {
     if (canvas.width !== width || canvas.height !== height) {
@@ -549,24 +672,29 @@ export function runWebGLColorPass(params: WebGLColorPassParams): HTMLCanvasEleme
       gl.uniform1i(uniforms.u_lumaCurveTex, 2);
     }
 
-    // 3-Way Color Wheels uniforms
+    // 4-Way Primary Color Wheels uniforms (Lift, Gamma, Gain, Offset)
     gl.uniform1i(uniforms.u_hasWheels, colorWheels ? 1 : 0);
     if (colorWheels) {
       const chromaStrength = 0.28;
+      const offsetWheel = colorWheels.offset ?? { x: 0, y: 0, luminance: 0 };
       const [shR, shG, shB] = wheelValueToChromaOffset(colorWheels.shadows);
       const [midR, midG, midB] = wheelValueToChromaOffset(colorWheels.midtones);
       const [hiR, hiG, hiB] = wheelValueToChromaOffset(colorWheels.highlights);
+      const [offR, offG, offB] = wheelValueToChromaOffset(offsetWheel);
       const shLum = (colorWheels.shadows.luminance / 100) * 0.28;
       const midLum = (colorWheels.midtones.luminance / 100) * 0.26;
       const hiLum = (colorWheels.highlights.luminance / 100) * 0.30;
+      const offLum = (offsetWheel.luminance / 100) * 0.26;
 
       const hasSh = Math.abs(shR) + Math.abs(shG) + Math.abs(shB) + Math.abs(shLum) > 0.0005;
       const hasMid = Math.abs(midR) + Math.abs(midG) + Math.abs(midB) + Math.abs(midLum) > 0.0005;
       const hasHi = Math.abs(hiR) + Math.abs(hiG) + Math.abs(hiB) + Math.abs(hiLum) > 0.0005;
+      const hasOff = Math.abs(offR) + Math.abs(offG) + Math.abs(offB) + Math.abs(offLum) > 0.0005;
 
       gl.uniform1i(uniforms.u_hasSh, hasSh ? 1 : 0);
       gl.uniform1i(uniforms.u_hasMid, hasMid ? 1 : 0);
       gl.uniform1i(uniforms.u_hasHi, hasHi ? 1 : 0);
+      gl.uniform1i(uniforms.u_hasOff, hasOff ? 1 : 0);
       gl.uniform3f(
         uniforms.u_shDelta,
         shR * chromaStrength + shLum,
@@ -585,6 +713,45 @@ export function runWebGLColorPass(params: WebGLColorPassParams): HTMLCanvasEleme
         hiG * chromaStrength + hiLum,
         hiB * chromaStrength + hiLum
       );
+      gl.uniform3f(
+        uniforms.u_offDelta,
+        offR * chromaStrength + offLum,
+        offG * chromaStrength + offLum,
+        offB * chromaStrength + offLum
+      );
+    }
+
+    // Vectorial Hue Curves 1D RGBA LUT texture (unit 3)
+    const useHueCurves = Boolean(hueCurves && hasHueCurvesAdjustments(hueCurves));
+    gl.uniform1i(uniforms.u_hasHueCurves, useHueCurves ? 1 : 0);
+    if (useHueCurves && hueCurves) {
+      const useH = !isIdentityHueCurve(hueCurves.hueVsHue);
+      const useS = !isIdentityHueCurve(hueCurves.hueVsSat);
+      const useL = !isIdentityHueCurve(hueCurves.hueVsLum);
+      gl.uniform1i(uniforms.u_hasHueVsHue, useH ? 1 : 0);
+      gl.uniform1i(uniforms.u_hasHueVsSat, useS ? 1 : 0);
+      gl.uniform1i(uniforms.u_hasHueVsLum, useL ? 1 : 0);
+
+      const hueKey = JSON.stringify(hueCurves);
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, hueCurveTex);
+      if (hueKey !== state.lastHueKey) {
+        const packed = packHueCurvesTextureData(hueCurves);
+        state.hueData.set(packed);
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA,
+          256,
+          1,
+          0,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          state.hueData
+        );
+        state.lastHueKey = hueKey;
+      }
+      gl.uniform1i(uniforms.u_hueCurveTex, 3);
     }
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
@@ -606,7 +773,7 @@ export function disposeWebGLColorPipeline(): void {
     cachedState = undefined;
     return;
   }
-  const { gl, program, vao, imageTex, curveTex, lumaCurveTex, canvas, lost } =
+  const { gl, program, vao, imageTex, curveTex, lumaCurveTex, hueCurveTex, canvas, lost } =
     cachedState;
   cachedState = undefined;
   if (!lost) {
@@ -614,6 +781,7 @@ export function disposeWebGLColorPipeline(): void {
       gl.deleteTexture(imageTex);
       gl.deleteTexture(curveTex);
       gl.deleteTexture(lumaCurveTex);
+      gl.deleteTexture(hueCurveTex);
       gl.deleteVertexArray(vao);
       gl.deleteProgram(program);
       gl.getExtension("WEBGL_lose_context")?.loseContext();

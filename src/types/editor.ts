@@ -90,14 +90,14 @@ export interface ColorEditorParams {
   ranges: ColorRangesMap;
 }
 
-export type ColorWheelId = "shadows" | "midtones" | "highlights";
+export type ColorWheelId = "shadows" | "midtones" | "highlights" | "offset";
 
 export interface ColorWheelValue {
   /** Normalized horizontal offset in wheel space (-1..+1) */
   x: number;
   /** Normalized vertical offset in wheel space (-1..+1) */
   y: number;
-  /** Tonal luminance / lift-gamma-gain shift (-100..+100) */
+  /** Tonal luminance / lift-gamma-gain-offset master shift (-100..+100) */
   luminance: number;
 }
 
@@ -105,7 +105,25 @@ export interface ColorWheelsParams {
   shadows: ColorWheelValue;
   midtones: ColorWheelValue;
   highlights: ColorWheelValue;
+  offset?: ColorWheelValue;
 }
+
+export type HueCurveChannel = "hueVsHue" | "hueVsSat" | "hueVsLum";
+
+export interface HueCurvePoint {
+  /** Normalized hue angle 0..1 (0°..360°) */
+  h: number;
+  /** Relative adjustment -1..+1 (0 = neutral identity) */
+  v: number;
+}
+
+export interface HueCurvesParams {
+  hueVsHue: HueCurvePoint[];
+  hueVsSat: HueCurvePoint[];
+  hueVsLum: HueCurvePoint[];
+}
+
+export type ScopeMode = "histogram" | "vectorscope";
 
 export interface DetailParams {
   /** Mid-frequency local contrast & volume (-100 to +100) */
@@ -199,6 +217,7 @@ export interface StudioPreset {
   develop: Partial<DevelopParams>;
   curves?: Partial<CurvesParams>;
   colorWheels?: Partial<ColorWheelsParams>;
+  hueCurves?: Partial<HueCurvesParams>;
   colorEditor?: ColorEditorParams;
   detail?: Partial<DetailParams>;
   effects?: Partial<EffectsParams>;
@@ -217,8 +236,10 @@ export interface EditorLayer {
   develop: DevelopParams;
   /** RGB & per-channel tone curves */
   curves: CurvesParams;
-  /** 3-Way Color Balance wheels (Shadows, Midtones, Highlights) */
+  /** 4-Way Primary Color Wheels (Lift, Gamma, Gain, Offset) */
   colorWheels: ColorWheelsParams;
+  /** Vectorial DaVinci Hue Curves (Hue vs Hue / Sat / Lum) */
+  hueCurves?: HueCurvesParams;
   /** HSL color slices & Skin Tone protection */
   colorEditor: ColorEditorParams;
   /** Mid/fine-frequency micro-contrast */
@@ -303,6 +324,7 @@ export interface AdjustmentBlockSelection {
   develop: boolean;
   curves: boolean;
   colorWheels: boolean;
+  hueCurves?: boolean;
   colorEditor: boolean;
   detailEffects: boolean;
   zones: boolean;

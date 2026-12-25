@@ -10,6 +10,7 @@ import {
   cloneCurves,
   createDefaultColorWheels,
 } from "./defaults";
+import { cloneHueCurves } from "./hueCurveUtils";
 
 export const STORAGE_KEY = "rivas_studio_ai_project_v1";
 const COLOR_WHEELS_MIGRATION_KEY = "rivas_studio_ai_cw_neutral_v2";
@@ -70,6 +71,7 @@ function normalizeLayer(
     colorWheels: forceNeutralColorWheels
       ? createDefaultColorWheels()
       : cloneColorWheels(raw.colorWheels),
+    hueCurves: cloneHueCurves(raw.hueCurves),
     colorEditor: cloneColorEditor(raw.colorEditor),
     detail: {
       clarity: finiteOr(raw.detail?.clarity, DEFAULT_DETAIL.clarity, -100, 100),

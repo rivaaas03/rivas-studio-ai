@@ -31,8 +31,13 @@ const BLOCK_ITEMS: {
   },
   {
     key: "colorWheels",
-    label: "Ruedas de Color",
-    detail: "Sombras, Medios y Altas luces (3-Way).",
+    label: "Ruedas Primarias",
+    detail: "Lift, Gamma, Gain y Offset (4-Way).",
+  },
+  {
+    key: "hueCurves",
+    label: "Curvas Vectoriales",
+    detail: "Hue vs Hue, Hue vs Sat y Hue vs Lum.",
   },
   {
     key: "colorEditor",

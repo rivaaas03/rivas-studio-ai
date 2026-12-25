@@ -65,10 +65,21 @@ import {
   hasZoneAdjustments,
 } from "@/engine/defaults";
 import { createDefaultCurves } from "@/engine/curveUtils";
+import {
+  createDefaultHueCurves,
+  hasHueCurvesAdjustments,
+} from "@/engine/hueCurveUtils";
+import {
+  HueCurveChannel,
+  HueCurvePoint,
+  HueCurvesParams,
+  ScopeMode,
+} from "@/types/editor";
 import { Histogram } from "./Histogram";
 import { PrecisionSlider, StudioInteractionContext } from "./PrecisionSlider";
 import { CurveEditor } from "./CurveEditor";
 import { ColorWheels } from "./ColorWheels";
+import { HueCurvesEditor } from "./HueCurvesEditor";
 import { PresetsPanel } from "./PresetsPanel";
 
 interface InspectorPanelProps {
@@ -80,6 +91,9 @@ interface InspectorPanelProps {
   onRevertMode: (mode: InspectorMode) => void;
   onResetMode: (mode: InspectorMode) => void;
   histogram: HistogramData | null;
+  vectorscope?: Uint8Array | null;
+  scopeMode?: ScopeMode;
+  onScopeModeChange?: (mode: ScopeMode) => void;
   layers: EditorLayer[];
   selectedLayer: EditorLayer | null;
   segmentingZone: ZoneId | null;
@@ -101,6 +115,13 @@ interface InspectorPanelProps {
   onResetAllCurves: () => void;
   onUpdateColorWheel: (id: ColorWheelId, next: ColorWheelValue) => void;
   onResetColorWheels: () => void;
+  hueCurveChannel?: HueCurveChannel;
+  onHueCurveChannelChange?: (channel: HueCurveChannel) => void;
+  huePickerActive?: boolean;
+  onToggleHuePicker?: () => void;
+  onUpdateHueCurve?: (channel: HueCurveChannel, nextPoints: HueCurvePoint[]) => void;
+  onResetHueCurveChannel?: (channel: HueCurveChannel) => void;
+  onResetAllHueCurves?: () => void;
   onUpdateColorEditor: (updater: (prev: ColorEditorParams) => ColorEditorParams) => void;
   onResetColorEditor: () => void;
   onUpdateDetail: (patch: Partial<DetailParams>) => void;
@@ -129,7 +150,7 @@ const MODE_TABS: {
 }[] = [
   { id: "develop", label: "Revelado", title: "Revelado: Balance, Tono y Presencia", icon: SlidersHorizontal },
   { id: "masks", label: "Máscaras", title: "Máscaras e IA por Zonas (Piel, Ojos, Ropa, Fondo)", icon: Wand2 },
-  { id: "color", label: "Color", title: "Color: Ruedas 3-Way, Curvas y HSL", icon: Disc },
+  { id: "color", label: "Color", title: "Color: Lift/Gamma/Gain/Offset, Curvas Vectoriales y Vectorscopio", icon: Disc },
   { id: "detail", label: "Fílmico", title: "Detalle, Viñeta y Grano Fílmico", icon: Film },
 ];
 
@@ -156,6 +177,9 @@ export const InspectorPanel = React.memo(function InspectorPanel({
   onRevertMode,
   onResetMode,
   histogram,
+  vectorscope = null,
+  scopeMode = "histogram",
+  onScopeModeChange,
   layers,
   selectedLayer,
   segmentingZone,
@@ -177,6 +201,13 @@ export const InspectorPanel = React.memo(function InspectorPanel({
   onResetAllCurves,
   onUpdateColorWheel,
   onResetColorWheels,
+  hueCurveChannel = "hueVsHue",
+  onHueCurveChannelChange,
+  huePickerActive = false,
+  onToggleHuePicker,
+  onUpdateHueCurve,
+  onResetHueCurveChannel,
+  onResetAllHueCurves,
   onUpdateColorEditor,
   onResetColorEditor,
   onUpdateDetail,
@@ -198,6 +229,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
   const [toneOpen, setToneOpen] = useState(true);
   const [presenceOpen, setPresenceOpen] = useState(false);
   const [curvesOpen, setCurvesOpen] = useState(false);
+  const [hueCurvesOpen, setHueCurvesOpen] = useState(true);
   const [colorWheelsOpen, setColorWheelsOpen] = useState(true);
   const [colorEditorOpen, setColorEditorOpen] = useState(false);
   const [expandedZone, setExpandedZone] = useState<ZoneId | null>("skin");
@@ -234,6 +266,8 @@ export const InspectorPanel = React.memo(function InspectorPanel({
   const curves: CurvesParams = selectedLayer?.curves ?? createDefaultCurves();
   const colorWheels: ColorWheelsParams =
     selectedLayer?.colorWheels ?? createDefaultColorWheels();
+  const hueCurves: HueCurvesParams =
+    selectedLayer?.hueCurves ?? createDefaultHueCurves();
   const colorEditor: ColorEditorParams =
     selectedLayer?.colorEditor ?? createDefaultColorEditor();
   const detail: DetailParams = selectedLayer?.detail ?? DEFAULT_DETAIL;
@@ -282,6 +316,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
   const developDirty = hasDevelopAdjustments(develop) || hasDetailAdjustments(detail);
   const curvesDirty = hasCurvesAdjustments(curves);
   const colorWheelsDirty = hasColorWheelsAdjustments(colorWheels);
+  const hueCurvesDirty = hasHueCurvesAdjustments(hueCurves);
   const colorEditorDirty = hasColorEditorAdjustments(colorEditor);
   const detailDirty = hasDetailAdjustments(detail) || hasEffectsAdjustments(effects);
   const masksDirty = layers.some((l) => hasZoneAdjustments(l.zoneParams));
@@ -289,7 +324,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
   const modeDirtyMap: Record<InspectorMode, boolean> = {
     develop: developDirty,
     masks: masksDirty,
-    color: colorWheelsDirty || curvesDirty || colorEditorDirty,
+    color: colorWheelsDirty || hueCurvesDirty || curvesDirty || colorEditorDirty,
     detail: detailDirty,
   };
 
@@ -402,6 +437,9 @@ export const InspectorPanel = React.memo(function InspectorPanel({
           <div>
             <Histogram
               data={histogram}
+              vectorscope={vectorscope}
+              scopeMode={scopeMode}
+              onScopeModeChange={onScopeModeChange}
               showShadowClipping={showShadowClipping}
               showHighlightClipping={showHighlightClipping}
               onToggleShadowClipping={onToggleShadowClipping}
@@ -1160,16 +1198,28 @@ export const InspectorPanel = React.memo(function InspectorPanel({
         )}
 
         {/* =======================================================
-            MODE 3: COLOR / RUEDAS (3-Way Wheels, Curvas, HSL)
+            MODE 3: COLOR (Scope, Lift/Gamma/Gain/Offset, Hue Curves, Curvas, HSL)
             ======================================================= */}
         {activeMode === "color" && (
           <div>
-            {/* Ruedas de Color (3-Way) */}
+            <Histogram
+              data={histogram}
+              vectorscope={vectorscope}
+              scopeMode={scopeMode}
+              onScopeModeChange={onScopeModeChange}
+              showShadowClipping={showShadowClipping}
+              showHighlightClipping={showHighlightClipping}
+              onToggleShadowClipping={onToggleShadowClipping}
+              onToggleHighlightClipping={onToggleHighlightClipping}
+            />
+
+            {/* Ruedas Primarias (Lift, Gamma, Gain, Offset) */}
             <section className="border-b border-white/[0.06]">
               <div className="flex h-8 items-center justify-between bg-[#1a1a1a] px-3">
                 <button
                   type="button"
                   id="toggle-section-color-wheels"
+                  aria-expanded={colorWheelsOpen}
                   onClick={() => setColorWheelsOpen((o) => !o)}
                   className="flex flex-1 items-center gap-1.5 text-left"
                 >
@@ -1180,7 +1230,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                   )}
                   <Disc className="h-3 w-3 text-[#71717a]" />
                   <span className="text-[11px] font-medium tracking-[0.02em] text-[#e4e4e7]">
-                    Ruedas de Color
+                    Ruedas Primarias
                   </span>
                   {colorWheelsDirty && (
                     <span className="h-1.5 w-1.5 rounded-full bg-[#fc5f2b]" />
@@ -1189,7 +1239,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                 <button
                   type="button"
                   onClick={onResetColorWheels}
-                  title="Restablecer todas las ruedas cromáticas"
+                  title="Restablecer Lift, Gamma, Gain y Offset"
                   className="flex h-5 w-5 items-center justify-center rounded-[7.5px] text-[#71717a] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
                 >
                   <RotateCcw className="h-2.5 w-2.5" />
@@ -1208,12 +1258,69 @@ export const InspectorPanel = React.memo(function InspectorPanel({
               )}
             </section>
 
-            {/* Curvas */}
+            {/* Curvas Vectoriales (Hue vs Hue / Hue vs Sat / Hue vs Lum) */}
+            {onUpdateHueCurve &&
+              onResetHueCurveChannel &&
+              onResetAllHueCurves &&
+              onHueCurveChannelChange &&
+              onToggleHuePicker && (
+                <section className="border-b border-white/[0.06]">
+                  <div className="flex h-8 items-center justify-between bg-[#1a1a1a] px-3">
+                    <button
+                      type="button"
+                      id="toggle-section-hue-curves"
+                      aria-expanded={hueCurvesOpen}
+                      onClick={() => setHueCurvesOpen((o) => !o)}
+                      className="flex flex-1 items-center gap-1.5 text-left"
+                    >
+                      {hueCurvesOpen ? (
+                        <ChevronDown className="h-3 w-3 text-[#71717a]" />
+                      ) : (
+                        <ChevronRight className="h-3 w-3 text-[#71717a]" />
+                      )}
+                      <Activity className="h-3 w-3 text-[#71717a]" />
+                      <span className="text-[11px] font-medium tracking-[0.02em] text-[#e4e4e7]">
+                        Curvas Vectoriales
+                      </span>
+                      {hueCurvesDirty && (
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#fc5f2b]" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onResetAllHueCurves}
+                      title="Restablecer todas las curvas Hue"
+                      className="flex h-5 w-5 items-center justify-center rounded-[7.5px] text-[#71717a] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
+                    >
+                      <RotateCcw className="h-2.5 w-2.5" />
+                    </button>
+                  </div>
+
+                  {hueCurvesOpen && (
+                    <div className="border-t border-white/[0.06] bg-[#121212] px-3 py-2.5">
+                      <HueCurvesEditor
+                        hueCurves={hueCurves}
+                        activeChannel={hueCurveChannel}
+                        onActiveChannelChange={onHueCurveChannelChange}
+                        pickerActive={huePickerActive}
+                        onTogglePicker={onToggleHuePicker}
+                        onChangeChannel={onUpdateHueCurve}
+                        onResetChannel={onResetHueCurveChannel}
+                        onResetAll={onResetAllHueCurves}
+                        onDragStateChange={notifyDrag ?? undefined}
+                      />
+                    </div>
+                  )}
+                </section>
+              )}
+
+            {/* Curvas Tonales */}
             <section className="border-b border-white/[0.06]">
               <div className="flex h-8 items-center justify-between bg-[#1a1a1a] px-3">
                 <button
                   type="button"
                   id="toggle-section-curves"
+                  aria-expanded={curvesOpen}
                   onClick={() => setCurvesOpen((o) => !o)}
                   className="flex flex-1 items-center gap-1.5 text-left"
                 >
@@ -1224,7 +1331,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                   )}
                   <Activity className="h-3 w-3 text-[#71717a]" />
                   <span className="text-[11px] font-medium tracking-[0.02em] text-[#e4e4e7]">
-                    Curvas
+                    Curvas Tonales
                   </span>
                   {curvesDirty && (
                     <span className="h-1.5 w-1.5 rounded-full bg-[#fc5f2b]" />

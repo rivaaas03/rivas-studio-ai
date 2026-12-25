@@ -17,10 +17,13 @@ import {
   EffectsParams,
   ExportFormat,
   HistogramData,
+  HueCurveChannel,
+  HueCurvePoint,
   InspectorMode,
   LayerMask,
   LayerType,
   PhotoAsset,
+  ScopeMode,
   SkinRetouchStage,
   StudioPreset,
   StudioProject,
@@ -46,6 +49,12 @@ import {
   createDefaultLayer,
 } from "@/engine/defaults";
 import { createDefaultCurves } from "@/engine/curveUtils";
+import {
+  addHueCurvePoint,
+  cloneHueCurves,
+  createDefaultHueCurves,
+  rgbToHslNorm,
+} from "@/engine/hueCurveUtils";
 import { fillMask, hasPaintedMaskPixels, invertMask } from "@/engine/maskUtils";
 import {
   clearSurgicalSkinMaskCache,
@@ -134,6 +143,10 @@ export function StudioEditor() {
   const [modeHistoryMeta, setModeHistoryMeta] = useState<Record<string, boolean>>({});
   const [mobileTab, setMobileTab] = useState<"adjust" | "layers" | "sessions">("adjust");
   const [histogram, setHistogram] = useState<HistogramData | null>(null);
+  const [scopeMode, setScopeMode] = useState<ScopeMode>("histogram");
+  const [vectorscope, setVectorscope] = useState<Uint8Array | null>(null);
+  const [hueCurveChannel, setHueCurveChannel] = useState<HueCurveChannel>("hueVsHue");
+  const [huePickerActive, setHuePickerActive] = useState(false);
   const [brush, setBrush] = useState<BrushToolState>(DEFAULT_BRUSH);
   const [segmentingZone, setSegmentingZone] = useState<ZoneId | null>(null);
   const [isInteracting, setIsInteracting] = useState(false);
@@ -967,6 +980,7 @@ export function StudioEditor() {
       develop: { ...l.develop },
       curves: cloneCurves(l.curves),
       colorWheels: cloneColorWheels(l.colorWheels),
+      hueCurves: cloneHueCurves(l.hueCurves),
       colorEditor: cloneColorEditor(l.colorEditor),
       detail: { ...DEFAULT_DETAIL, ...(l.detail ?? {}) },
       effects: { ...DEFAULT_EFFECTS, ...(l.effects ?? {}) },
@@ -1029,6 +1043,7 @@ export function StudioEditor() {
           return {
             ...l,
             colorWheels: cloneColorWheels(snap.colorWheels),
+            hueCurves: cloneHueCurves(snap.hueCurves),
             curves: cloneCurves(snap.curves),
             colorEditor: cloneColorEditor(snap.colorEditor),
           };
@@ -1066,6 +1081,7 @@ export function StudioEditor() {
         handleUpdateLayer(selectedLayer.id, (l) => ({
           ...l,
           colorWheels: createDefaultColorWheels(),
+          hueCurves: createDefaultHueCurves(),
           curves: createDefaultCurves(),
           colorEditor: createDefaultColorEditor(),
         }));
@@ -1199,6 +1215,96 @@ export function StudioEditor() {
       colorWheels: createDefaultColorWheels(),
     }));
   }, [handleUpdateLayer, selectedLayer]);
+
+  // Inspector: DaVinci Vectorial Hue Curves (Hue vs Hue / Sat / Lum)
+  const handleUpdateHueCurve = useCallback(
+    (channel: HueCurveChannel, nextPoints: HueCurvePoint[]) => {
+      updateActivePhoto((p) => {
+        if (p.layers.length === 0) {
+          const base = createDefaultHueCurves();
+          base[channel] = nextPoints.map((pt) => ({ ...pt }));
+          const fresh = createDefaultLayer("color", {
+            name: "Revelado Base",
+            hueCurves: base,
+          });
+          return { ...p, layers: [fresh], selectedLayerId: fresh.id };
+        }
+        const targetId = resolveTargetLayer(p)?.id ?? p.layers[0].id;
+        return {
+          ...p,
+          selectedLayerId: targetId,
+          layers: p.layers.map((l) =>
+            l.id === targetId
+              ? {
+                  ...l,
+                  hueCurves: {
+                    ...cloneHueCurves(l.hueCurves),
+                    [channel]: nextPoints.map((pt) => ({ ...pt })),
+                  },
+                }
+              : l
+          ),
+        };
+      });
+    },
+    [updateActivePhoto]
+  );
+
+  const handleResetHueCurveChannel = useCallback(
+    (channel: HueCurveChannel) => {
+      if (!selectedLayer) return;
+      handleUpdateLayer(selectedLayer.id, (l) => ({
+        ...l,
+        hueCurves: {
+          ...cloneHueCurves(l.hueCurves),
+          [channel]: [],
+        },
+      }));
+    },
+    [handleUpdateLayer, selectedLayer]
+  );
+
+  const handleResetAllHueCurves = useCallback(() => {
+    if (!selectedLayer) return;
+    handleUpdateLayer(selectedLayer.id, (l) => ({
+      ...l,
+      hueCurves: createDefaultHueCurves(),
+    }));
+  }, [handleUpdateLayer, selectedLayer]);
+
+  const handleToggleHuePicker = useCallback(() => {
+    setHuePickerActive((prev) => !prev);
+  }, []);
+
+  const handlePickHueColor = useCallback(
+    (rgb: [number, number, number]) => {
+      const { h, s } = rgbToHslNorm(rgb[0], rgb[1], rgb[2]);
+      setHuePickerActive(false);
+      if (s < 0.03) {
+        pushToast(
+          "Ese tono es casi neutro (gris). Selecciona un color con más matiz (piel, ropa o fondo).",
+          "warning"
+        );
+        return;
+      }
+      const currentPoints =
+        selectedLayer?.hueCurves?.[hueCurveChannel] ?? [];
+      const { points: nextPoints } = addHueCurvePoint(currentPoints, h);
+      pushModeSnapshot(selectedLayer, "color", true);
+      handleUpdateHueCurve(hueCurveChannel, nextPoints);
+      pushToast(
+        `Punto añadido en ${Math.round(h * 360)}° (${
+          hueCurveChannel === "hueVsHue"
+            ? "Hue vs Hue"
+            : hueCurveChannel === "hueVsSat"
+              ? "Hue vs Sat"
+              : "Hue vs Lum"
+        }).`,
+        "success"
+      );
+    },
+    [handleUpdateHueCurve, hueCurveChannel, pushModeSnapshot, pushToast, selectedLayer]
+  );
 
   // Inspector: Color Editor / HSL Slices + Skin Tone mode
   const handleUpdateColorEditor = useCallback(
@@ -1683,6 +1789,7 @@ export function StudioEditor() {
           if (!blocks.develop) cloned.develop = { ...DEFAULT_DEVELOP };
           if (!blocks.curves) cloned.curves = createDefaultCurves();
           if (!blocks.colorWheels) cloned.colorWheels = createDefaultColorWheels();
+          if (blocks.hueCurves === false) cloned.hueCurves = createDefaultHueCurves();
           if (!blocks.colorEditor) cloned.colorEditor = createDefaultColorEditor();
           if (!blocks.detailEffects) {
             cloned.detail = { ...DEFAULT_DETAIL };
@@ -1708,10 +1815,12 @@ export function StudioEditor() {
       }
 
       const updatedLayers = [...target.layers];
+      const wantsHueCurves = blocks.hueCurves ?? true;
       const wantsColorBlock =
         blocks.develop ||
         blocks.curves ||
         blocks.colorWheels ||
+        wantsHueCurves ||
         blocks.colorEditor ||
         blocks.detailEffects;
 
@@ -1728,6 +1837,9 @@ export function StudioEditor() {
             colorWheels: blocks.colorWheels
               ? cloneColorWheels(srcLayer.colorWheels)
               : cur.colorWheels,
+            hueCurves: wantsHueCurves
+              ? cloneHueCurves(srcLayer.hueCurves)
+              : cur.hueCurves,
             colorEditor: blocks.colorEditor
               ? cloneColorEditor(srcLayer.colorEditor)
               : cur.colorEditor,
@@ -1747,6 +1859,9 @@ export function StudioEditor() {
               colorWheels: blocks.colorWheels
                 ? cloneColorWheels(srcLayer.colorWheels)
                 : createDefaultColorWheels(),
+              hueCurves: wantsHueCurves
+                ? cloneHueCurves(srcLayer.hueCurves)
+                : createDefaultHueCurves(),
               colorEditor: blocks.colorEditor
                 ? cloneColorEditor(srcLayer.colorEditor)
                 : createDefaultColorEditor(),
@@ -2789,6 +2904,24 @@ export function StudioEditor() {
     pushModeSnapshot(selectedLayerRef.current, "color", true);
     handleResetColorWheels();
   }, [handleResetColorWheels, pushModeSnapshot]);
+  const handleUpdateHueCurveStable = useCallback(
+    (channel: HueCurveChannel, nextPoints: HueCurvePoint[]) => {
+      pushModeSnapshot(selectedLayerRef.current, "color");
+      handleUpdateHueCurve(channel, nextPoints);
+    },
+    [handleUpdateHueCurve, pushModeSnapshot]
+  );
+  const handleResetHueCurveChannelStable = useCallback(
+    (channel: HueCurveChannel) => {
+      pushModeSnapshot(selectedLayerRef.current, "color", true);
+      handleResetHueCurveChannel(channel);
+    },
+    [handleResetHueCurveChannel, pushModeSnapshot]
+  );
+  const handleResetAllHueCurvesStable = useCallback(() => {
+    pushModeSnapshot(selectedLayerRef.current, "color", true);
+    handleResetAllHueCurves();
+  }, [handleResetAllHueCurves, pushModeSnapshot]);
   const handleUpdateColorEditorStable = useCallback(
     (updater: (prev: ColorEditorParams) => ColorEditorParams) => {
       pushModeSnapshot(selectedLayerRef.current, "color");
@@ -2958,6 +3091,10 @@ export function StudioEditor() {
             isPresetPreview={Boolean(previewPreset)}
             showShadowClipping={showShadowClipping}
             showHighlightClipping={showHighlightClipping}
+            scopeMode={scopeMode}
+            onVectorscopeUpdate={setVectorscope}
+            huePickerActive={huePickerActive}
+            onPickHueColor={handlePickHueColor}
             generativeFillVisible={Boolean(
               activePhoto &&
                 (genFillForceOpen ||
@@ -3039,6 +3176,9 @@ export function StudioEditor() {
             onRevertMode={handleRevertInspectorMode}
             onResetMode={handleResetInspectorMode}
             histogram={histogram}
+            vectorscope={vectorscope}
+            scopeMode={scopeMode}
+            onScopeModeChange={setScopeMode}
             layers={activePhoto?.layers ?? EMPTY_LAYERS}
             selectedLayer={selectedLayer}
             segmentingZone={segmentingZone}
@@ -3060,6 +3200,13 @@ export function StudioEditor() {
             onResetAllCurves={handleResetAllCurvesStable}
             onUpdateColorWheel={handleUpdateColorWheelStable}
             onResetColorWheels={handleResetColorWheelsStable}
+            hueCurveChannel={hueCurveChannel}
+            onHueCurveChannelChange={setHueCurveChannel}
+            huePickerActive={huePickerActive}
+            onToggleHuePicker={handleToggleHuePicker}
+            onUpdateHueCurve={handleUpdateHueCurveStable}
+            onResetHueCurveChannel={handleResetHueCurveChannelStable}
+            onResetAllHueCurves={handleResetAllHueCurvesStable}
             onUpdateColorEditor={handleUpdateColorEditorStable}
             onResetColorEditor={handleResetColorEditorStable}
             onUpdateDetail={handleUpdateDetailStable}
@@ -3157,6 +3304,7 @@ export function StudioEditor() {
           develop: true,
           curves: true,
           colorWheels: true,
+          hueCurves: true,
           colorEditor: true,
           detailEffects: true,
           zones: false,

@@ -27,6 +27,7 @@ export function SyncModal({
     develop: true,
     curves: true,
     colorWheels: true,
+    hueCurves: true,
     colorEditor: true,
     detailEffects: true,
     zones: false,
@@ -104,7 +105,8 @@ export function SyncModal({
             [
               { key: "develop", label: "Revelado", detail: "Balance, Tono, Blancos/Negros e Intensidad." },
               { key: "curves", label: "Curvas", detail: "Luma, RGB y canales R, G, B." },
-              { key: "colorWheels", label: "Ruedas de Color", detail: "Sombras, Medios y Altas luces." },
+              { key: "colorWheels", label: "Ruedas Primarias", detail: "Lift, Gamma, Gain y Offset (4-Way)." },
+              { key: "hueCurves", label: "Curvas Vectoriales", detail: "Hue vs Hue, Hue vs Sat y Hue vs Lum." },
               { key: "colorEditor", label: "Color Editor (HSL)", detail: "Rangos cromáticos y Tono de piel." },
               { key: "detailEffects", label: "Detalle y Grano", detail: "Textura, Claridad, Viñeta y Grano." },
               { key: "zones", label: "Máscaras e IA por zonas", detail: "Re-segmentación automática de piel/ojos/fondo." },
@@ -116,7 +118,7 @@ export function SyncModal({
             >
               <input
                 type="checkbox"
-                checked={blocks[item.key]}
+                checked={Boolean(blocks[item.key])}
                 onChange={(e) =>
                   setBlocks((prev) => ({ ...prev, [item.key]: e.target.checked }))
                 }

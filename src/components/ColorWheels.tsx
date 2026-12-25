@@ -17,14 +17,15 @@ interface ColorWheelsProps {
   onDragStateChange?: (dragging: boolean) => void;
 }
 
-const WHEEL_META: { id: ColorWheelId; label: string }[] = [
-  { id: "shadows", label: "Sombras" },
-  { id: "midtones", label: "Medios" },
-  { id: "highlights", label: "Altas" },
+const WHEEL_META: { id: ColorWheelId; label: string; hint: string }[] = [
+  { id: "shadows", label: "Lift", hint: "Sombras" },
+  { id: "midtones", label: "Gamma", hint: "Medios" },
+  { id: "highlights", label: "Gain", hint: "Altas" },
+  { id: "offset", label: "Offset", hint: "Global" },
 ];
 
 const ZERO_WHEEL: ColorWheelValue = { x: 0, y: 0, luminance: 0 };
-const WHEEL_PX = 86;
+const WHEEL_PX = 96;
 
 /**
  * Guarantees a wheel value always sits inside the unit disk (r <= 1)
@@ -49,6 +50,7 @@ function sanitizeWheel(v?: Partial<ColorWheelValue>): ColorWheelValue {
 function ColorWheelControl({
   id,
   label,
+  hint,
   value,
   onChange,
   onReset,
@@ -56,6 +58,7 @@ function ColorWheelControl({
 }: {
   id: ColorWheelId;
   label: string;
+  hint: string;
   value: ColorWheelValue;
   onChange: (next: ColorWheelValue) => void;
   onReset: () => void;
@@ -297,14 +300,15 @@ function ColorWheelControl({
         <button
           type="button"
           onDoubleClick={resetExact}
-          className={`text-[11px] font-normal tracking-[-0.005em] transition-colors ${
-            isDirty ? "text-[#f4f4f5]" : "text-[#a1a1aa]"
+          className={`flex items-baseline gap-1 text-[11px] font-medium tracking-[-0.005em] transition-colors ${
+            isDirty ? "text-[#f4f4f5]" : "text-[#d4d4d8]"
           }`}
         >
-          {label}
+          <span>{label}</span>
+          <span className="text-[9.5px] font-normal text-[#52525b]">{hint}</span>
         </button>
         <span
-          className={`font-mono text-[11px] font-normal tracking-[-0.006em] tabular-nums ${
+          className={`font-mono text-[10.5px] font-normal tracking-[-0.006em] tabular-nums ${
             mag > 0.004 ? "text-[#fc5f2b]" : "text-[#52525b]"
           }`}
         >
@@ -318,7 +322,7 @@ function ColorWheelControl({
         id={`color-wheel-${id}`}
         role="slider"
         tabIndex={0}
-        aria-label={`Rueda de color ${label}. Arrastra para matizar, Shift para ajuste fino, doble clic o Supr para restablecer.`}
+        aria-label={`Rueda primaria ${label} (${hint}). Arrastra para matizar, Shift para ajuste fino, doble clic o Supr para restablecer.`}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(mag * 100)}
@@ -348,7 +352,7 @@ function ColorWheelControl({
             resetExact();
           }
         }}
-        className="relative aspect-square w-full max-w-[86px] touch-none cursor-crosshair select-none rounded-full border border-white/[0.1] bg-[#1a1a1a] outline-none transition-colors hover:border-white/[0.2] focus-visible:border-[#fc5f2b]"
+        className="relative aspect-square w-full max-w-[96px] touch-none cursor-crosshair select-none rounded-full border border-white/[0.1] bg-[#141414] outline-none transition-colors hover:border-white/[0.22] focus-visible:border-[#fc5f2b]"
       >
         <canvas
           ref={canvasRef}
@@ -394,7 +398,7 @@ function ColorWheelControl({
         </svg>
       </div>
 
-      {/* Fine Luminance / Gain Hairline Slider */}
+      {/* Horizontal Master Luminance Wheel / Slider */}
       <div className="mt-2 w-full px-0.5">
         <div className="mb-0.5 flex items-center justify-between">
           <span
@@ -404,9 +408,9 @@ function ColorWheelControl({
               latestValueRef.current = next;
               onChange(next);
             }}
-            className="cursor-default text-[10.5px] tracking-[-0.005em] text-[#71717a]"
+            className="cursor-default font-mono text-[9.5px] uppercase tracking-[0.04em] text-[#71717a]"
           >
-            Lum
+            Master
           </span>
           <span
             className={`font-mono text-[11px] font-normal tracking-[-0.006em] tabular-nums ${
@@ -485,13 +489,14 @@ export function ColorWheels({
   });
 
   return (
-    <div className="space-y-2">
-      <div className="grid grid-cols-3 gap-2">
+    <div className="space-y-2.5">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-3">
         {WHEEL_META.map((meta) => (
           <ColorWheelControl
             key={meta.id}
             id={meta.id}
             label={meta.label}
+            hint={meta.hint}
             value={wheels?.[meta.id] ?? ZERO_WHEEL}
             onChange={(next) => onChangeWheel(meta.id, next)}
             onReset={() => onChangeWheel(meta.id, { ...ZERO_WHEEL })}

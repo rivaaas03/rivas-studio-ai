@@ -17,11 +17,13 @@ import {
   HistogramData,
   LayerMask,
   PhotoAsset,
+  ScopeMode,
   ViewMode,
 } from "@/types/editor";
 import {
   computeHistogramAsync,
   computePhotoRenderKey,
+  computeVectorscopeFromCanvas,
   renderPhotoToCanvas,
 } from "@/engine/renderEngine";
 import { subscribeLivePhoto } from "@/engine/livePreviewChannel";
@@ -46,6 +48,10 @@ interface CanvasViewportProps {
   isPresetPreview?: boolean;
   showShadowClipping?: boolean;
   showHighlightClipping?: boolean;
+  scopeMode?: ScopeMode;
+  onVectorscopeUpdate?: (grid: Uint8Array | null) => void;
+  huePickerActive?: boolean;
+  onPickHueColor?: (rgb: [number, number, number]) => void;
   generativeFillVisible?: boolean;
   generativeFillLoading?: boolean;
   generativeFillError?: string | null;
@@ -80,6 +86,10 @@ export function CanvasViewport({
   isPresetPreview = false,
   showShadowClipping = false,
   showHighlightClipping = false,
+  scopeMode = "histogram",
+  onVectorscopeUpdate,
+  huePickerActive = false,
+  onPickHueColor,
   generativeFillVisible = false,
   generativeFillLoading = false,
   generativeFillError = null,
@@ -113,10 +123,18 @@ export function CanvasViewport({
   const histogramRafRef = useRef<number | null>(null);
   const histogramTokenRef = useRef(0);
   const onHistogramRef = useRef(onHistogramUpdate);
+  const onVectorscopeRef = useRef(onVectorscopeUpdate);
+  const scopeModeRef = useRef<ScopeMode>(scopeMode);
 
   useEffect(() => {
     onHistogramRef.current = onHistogramUpdate;
   }, [onHistogramUpdate]);
+  useEffect(() => {
+    onVectorscopeRef.current = onVectorscopeUpdate;
+  }, [onVectorscopeUpdate]);
+  useEffect(() => {
+    scopeModeRef.current = scopeMode;
+  }, [scopeMode]);
 
   const [holdOriginal, setHoldOriginal] = useState(false);
   const [toggleOriginal, setToggleOriginal] = useState(false);
@@ -529,6 +547,12 @@ export function CanvasViewport({
               onHistogramRef.current(data);
             }
           });
+          if (scopeModeRef.current === "vectorscope" && onVectorscopeRef.current) {
+            const vec = computeVectorscopeFromCanvas(sourceCanvas, 128);
+            if (token === histogramTokenRef.current) {
+              onVectorscopeRef.current(vec);
+            }
+          }
         });
       };
 
@@ -543,6 +567,18 @@ export function CanvasViewport({
     },
     []
   );
+
+  // Immediately sample vectorscope when user switches scope mode to "vectorscope"
+  useEffect(() => {
+    if (scopeMode !== "vectorscope" || !onVectorscopeRef.current) return;
+    const src = viewMode === "side-by-side" ? sideAfterRef.current : afterCanvasRef.current;
+    if (!src || src.width === 0) return;
+    const raf = window.requestAnimationFrame(() => {
+      const vec = computeVectorscopeFromCanvas(src, 128);
+      onVectorscopeRef.current?.(vec);
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [scopeMode, viewMode, renderDebug.version]);
 
   const scheduleClippingOverlay = useCallback(
     (sourceCanvas: HTMLCanvasElement | null, shadowsOn: boolean, highlightsOn: boolean) => {
@@ -1004,6 +1040,44 @@ export function CanvasViewport({
 
   const handleFramePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
+      if (huePickerActive && onPickHueColor && !spaceHeld) {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        const p = computeNormalizedPointer(e.clientX, e.clientY);
+        const canvas = afterCanvasRef.current;
+        if (p && p.inside && canvas && canvas.width > 0 && canvas.height > 0) {
+          e.preventDefault();
+          e.stopPropagation();
+          const ctx = canvas.getContext("2d", { willReadFrequently: true });
+          if (ctx) {
+            const cx = Math.min(canvas.width - 1, Math.max(0, Math.round(p.normX * (canvas.width - 1))));
+            const cy = Math.min(canvas.height - 1, Math.max(0, Math.round(p.normY * (canvas.height - 1))));
+            const x0 = Math.max(0, cx - 1);
+            const y0 = Math.max(0, cy - 1);
+            const sw = Math.min(canvas.width - x0, cx + 1 - x0 + 1);
+            const sh = Math.min(canvas.height - y0, cy + 1 - y0 + 1);
+            try {
+              const d = ctx.getImageData(x0, y0, sw, sh).data;
+              let sr = 0;
+              let sg = 0;
+              let sb = 0;
+              const n = Math.max(1, sw * sh);
+              for (let i = 0; i < d.length; i += 4) {
+                sr += d[i];
+                sg += d[i + 1];
+                sb += d[i + 2];
+              }
+              onPickHueColor([
+                Math.round(sr / n),
+                Math.round(sg / n),
+                Math.round(sb / n),
+              ]);
+            } catch {
+              // ignore readback errors
+            }
+          }
+          return;
+        }
+      }
       if (spaceHeld || !canBrushNow) return;
       if (e.pointerType === "mouse" && e.button !== 0) return;
       e.preventDefault();
@@ -1019,7 +1093,7 @@ export function CanvasViewport({
       setIsPainting(true);
       paintStrokePoint(e.clientX, e.clientY, true, e.altKey);
     },
-    [canBrushNow, paintStrokePoint, spaceHeld]
+    [canBrushNow, computeNormalizedPointer, huePickerActive, onPickHueColor, paintStrokePoint, spaceHeld]
   );
 
   const handleFramePointerMove = useCallback(
@@ -1171,17 +1245,26 @@ export function CanvasViewport({
             ? isPanning
               ? "cursor-grabbing"
               : "cursor-grab"
-            : canBrushNow
-              ? "cursor-none"
-              : zoom > 1
-                ? "cursor-grab"
-                : "cursor-default"
+            : huePickerActive
+              ? "cursor-crosshair"
+              : canBrushNow
+                ? "cursor-none"
+                : zoom > 1
+                  ? "cursor-grab"
+                  : "cursor-default"
         }`}
       >
         {/* Discreet Preset Hover Preview indicator */}
         {isPresetPreview && (
           <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 rounded-full border border-[#fc5f2b]/50 bg-[#1a1a1a]/92 px-3 py-1 font-mono text-[10.5px] tracking-[-0.006em] text-[#fc5f2b] backdrop-blur-md">
             Vista previa preset
+          </div>
+        )}
+
+        {/* Discreet Hue Eyedropper indicator */}
+        {huePickerActive && !isPresetPreview && (
+          <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 rounded-full border border-[#fc5f2b]/55 bg-[#1a1a1a]/92 px-3 py-1 font-mono text-[10.5px] tracking-[-0.006em] text-[#fc5f2b] backdrop-blur-md">
+            Cuentagotas · Haz clic en un color de la foto
           </div>
         )}
 

@@ -7,6 +7,7 @@ import {
   EditorLayer,
   EffectsParams,
   HistogramData,
+  HueCurvesParams,
   PhotoAsset,
   ZoneParamsMap,
 } from "@/types/editor";
@@ -23,6 +24,11 @@ import {
 } from "./defaults";
 import { wheelValueToChromaOffset } from "./colorWheelUtils";
 import { buildCurveLut, isIdentityCurve } from "./curveUtils";
+import {
+  buildHueCurveLut,
+  hasHueCurvesAdjustments,
+  isIdentityHueCurve,
+} from "./hueCurveUtils";
 import { refineGrayscaleMaskCanvas } from "./maskUtils";
 import { getSamplePortraitAnchors } from "./segmentationEngine";
 import {
@@ -612,18 +618,22 @@ function applyColorWheelsToPixels(
   data: Uint8ClampedArray,
   cw: ColorWheelsParams
 ): void {
+  const offsetWheel = cw.offset ?? { x: 0, y: 0, luminance: 0 };
   const [shR, shG, shB] = wheelValueToChromaOffset(cw.shadows);
   const [midR, midG, midB] = wheelValueToChromaOffset(cw.midtones);
   const [hiR, hiG, hiB] = wheelValueToChromaOffset(cw.highlights);
+  const [offR, offG, offB] = wheelValueToChromaOffset(offsetWheel);
 
   const shLum = (cw.shadows.luminance / 100) * 0.28;
   const midLum = (cw.midtones.luminance / 100) * 0.26;
   const hiLum = (cw.highlights.luminance / 100) * 0.30;
+  const offLum = (offsetWheel.luminance / 100) * 0.26;
 
   const hasSh = Math.abs(shR) + Math.abs(shG) + Math.abs(shB) + Math.abs(shLum) > 0.0005;
   const hasMid = Math.abs(midR) + Math.abs(midG) + Math.abs(midB) + Math.abs(midLum) > 0.0005;
   const hasHi = Math.abs(hiR) + Math.abs(hiG) + Math.abs(hiB) + Math.abs(hiLum) > 0.0005;
-  if (!hasSh && !hasMid && !hasHi) return;
+  const hasOff = Math.abs(offR) + Math.abs(offG) + Math.abs(offB) + Math.abs(offLum) > 0.0005;
+  if (!hasSh && !hasMid && !hasHi && !hasOff) return;
 
   const chromaStrength = 0.28;
   const sdR = shR * chromaStrength + shLum;
@@ -635,6 +645,9 @@ function applyColorWheelsToPixels(
   const hdR = hiR * chromaStrength + hiLum;
   const hdG = hiG * chromaStrength + hiLum;
   const hdB = hiB * chromaStrength + hiLum;
+  const odR = offR * chromaStrength + offLum;
+  const odG = offG * chromaStrength + offLum;
+  const odB = offB * chromaStrength + offLum;
 
   for (let i = 0; i < data.length; i += 4) {
     let r = data[i] / 255;
@@ -669,6 +682,12 @@ function applyColorWheelsToPixels(
       dB += hdB * wHi;
     }
 
+    if (hasOff) {
+      dR += odR;
+      dG += odG;
+      dB += odB;
+    }
+
     r = applySoftDelta(r, dR);
     g = applySoftDelta(g, dG);
     b = applySoftDelta(b, dB);
@@ -676,6 +695,81 @@ function applyColorWheelsToPixels(
     data[i] = r <= 0 ? 0 : r >= 1 ? 255 : (r * 255 + 0.5) | 0;
     data[i + 1] = g <= 0 ? 0 : g >= 1 ? 255 : (g * 255 + 0.5) | 0;
     data[i + 2] = b <= 0 ? 0 : b >= 1 ? 255 : (b * 255 + 0.5) | 0;
+  }
+}
+
+// ------------------------------------------------------------------
+// 2c. Vectorial Hue Curves (Hue vs Hue / Hue vs Sat / Hue vs Lum)
+// ------------------------------------------------------------------
+function hue2rgbChannel(p: number, q: number, t: number): number {
+  let tt = t;
+  if (tt < 0) tt += 1;
+  if (tt > 1) tt -= 1;
+  if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+  if (tt < 0.5) return q;
+  if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+  return p;
+}
+
+function applyHueCurvesToPixels(
+  data: Uint8ClampedArray,
+  hc: HueCurvesParams
+): void {
+  const useH = !isIdentityHueCurve(hc.hueVsHue);
+  const useS = !isIdentityHueCurve(hc.hueVsSat);
+  const useL = !isIdentityHueCurve(hc.hueVsLum);
+  if (!useH && !useS && !useL) return;
+
+  const hLut = useH ? buildHueCurveLut(hc.hueVsHue, 256) : null;
+  const sLut = useS ? buildHueCurveLut(hc.hueVsSat, 256) : null;
+  const lLut = useL ? buildHueCurveLut(hc.hueVsLum, 256) : null;
+
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i] / 255;
+    const g = data[i + 1] / 255;
+    const b = data[i + 2] / 255;
+
+    const max = r > g ? (r > b ? r : b) : g > b ? g : b;
+    const min = r < g ? (r < b ? r : b) : g < b ? g : b;
+    const d = max - min;
+    if (d < 0.005) continue;
+
+    let l = (max + min) * 0.5;
+    let s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    const guard = smoothstep(0.02, 0.14, s);
+    if (guard <= 0.001) continue;
+
+    let h = 0;
+    if (max === r) {
+      h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+    } else if (max === g) {
+      h = ((b - r) / d + 2) / 6;
+    } else {
+      h = ((r - g) / d + 4) / 6;
+    }
+    const hIdx = Math.min(255, Math.max(0, (h * 255 + 0.5) | 0));
+
+    if (hLut) {
+      h = (h + hLut[hIdx] * (30 / 360) * guard) % 1;
+      if (h < 0) h += 1;
+    }
+    if (sLut) {
+      const satMult = clamp(1 + sLut[hIdx], 0, 2);
+      s = clamp(s + (s * satMult - s) * guard, 0, 1);
+    }
+    if (lLut) {
+      l = clamp(l + lLut[hIdx] * 0.25 * guard, 0, 1);
+    }
+
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    const nr = hue2rgbChannel(p, q, h + 1 / 3);
+    const ng = hue2rgbChannel(p, q, h);
+    const nb = hue2rgbChannel(p, q, h - 1 / 3);
+
+    data[i] = nr <= 0 ? 0 : nr >= 1 ? 255 : (nr * 255 + 0.5) | 0;
+    data[i + 1] = ng <= 0 ? 0 : ng >= 1 ? 255 : (ng * 255 + 0.5) | 0;
+    data[i + 2] = nb <= 0 ? 0 : nb >= 1 ? 255 : (nb * 255 + 0.5) | 0;
   }
 }
 
@@ -1417,6 +1511,7 @@ export function computePhotoRenderKey(photo: PhotoAsset, viewMode = "split"): st
     l.blendMode,
     l.develop,
     l.colorWheels,
+    l.hueCurves ?? null,
     l.curves,
     l.colorEditor,
     l.detail,
@@ -1609,6 +1704,7 @@ export async function renderPhotoToCanvas(
         const needsDevelop = hasDevelopAdjustments(layer.develop);
         const needsCurves = hasCurvesAdjustments(layer.curves);
         const needsColorWheels = hasColorWheelsAdjustments(layer.colorWheels);
+        const needsHueCurves = hasHueCurvesAdjustments(layer.hueCurves);
         const needsColorEditor = hasColorEditorAdjustments(layer.colorEditor);
         const needsDetail = hasDetailAdjustments(layer.detail);
         const needsEffects = hasEffectsAdjustments(layer.effects);
@@ -1619,6 +1715,7 @@ export async function renderPhotoToCanvas(
           !needsDevelop &&
           !needsCurves &&
           !needsColorWheels &&
+          !needsHueCurves &&
           !needsColorEditor &&
           !needsDetail &&
           !needsEffects &&
@@ -1657,8 +1754,11 @@ export async function renderPhotoToCanvas(
         const preferWebGL = options?.preferWebGL !== false;
         let gpuApplied = false;
 
-        // Progressive WebGL2 GPU shader pass: Develop + 1D LUT Tone Curves + 3-Way Color Wheels
-        if (preferWebGL && (needsDevelop || needsCurves || needsColorWheels)) {
+        // Progressive WebGL2 GPU shader pass: Develop + 1D LUT Tone Curves + 4-Way Color Wheels + Hue Curves
+        if (
+          preferWebGL &&
+          (needsDevelop || needsCurves || needsColorWheels || needsHueCurves)
+        ) {
           const glSourceKey = aiBaseLoaded && layer.aiFill?.imageDataUrl
             ? `ai:${layer.aiFill.imageDataUrl.length}:${layer.aiFill.imageDataUrl.slice(0, 48)}:${targetW}x${targetH}`
             : layersApplied === 0
@@ -1671,6 +1771,7 @@ export async function renderPhotoToCanvas(
             develop: needsDevelop ? layer.develop : null,
             curves: needsCurves ? layer.curves : null,
             colorWheels: needsColorWheels ? layer.colorWheels : null,
+            hueCurves: needsHueCurves ? layer.hueCurves : null,
             sourceCacheKey: glSourceKey,
           });
           if (glCanvas) {
@@ -1686,9 +1787,16 @@ export async function renderPhotoToCanvas(
         const needsCpuDevelop = !gpuApplied && needsDevelop;
         const needsCpuCurves = !gpuApplied && needsCurves;
         const needsCpuWheels = !gpuApplied && needsColorWheels;
+        const needsCpuHueCurves = !gpuApplied && needsHueCurves;
 
         // Reusable ImageData buffer pass for Canvas 2D fallback and/or HSL Color Editor
-        if (needsCpuDevelop || needsCpuCurves || needsCpuWheels || needsColorEditor) {
+        if (
+          needsCpuDevelop ||
+          needsCpuCurves ||
+          needsCpuWheels ||
+          needsCpuHueCurves ||
+          needsColorEditor
+        ) {
           let workingImg: ImageData;
           if (!gpuApplied && !aiBaseLoaded && layersApplied === 0) {
             const srcKey = `${photo.src.length}:${photo.src.slice(0, 64)}:${targetW}x${targetH}`;
@@ -1721,6 +1829,9 @@ export async function renderPhotoToCanvas(
           }
           if (needsCpuWheels) {
             applyColorWheelsToPixels(workingImg.data, layer.colorWheels);
+          }
+          if (needsCpuHueCurves && layer.hueCurves) {
+            applyHueCurvesToPixels(workingImg.data, layer.hueCurves);
           }
           if (needsColorEditor) {
             applyColorEditorToPixels(workingImg.data, layer.colorEditor);
@@ -2021,6 +2132,76 @@ export async function exportRenderedPhoto(
     preferWebGL: false,
   });
   return exportCanvas.toDataURL(format, quality);
+}
+
+let sharedVectorscopeCanvas: HTMLCanvasElement | null = null;
+
+/**
+ * Samples the rendered canvas into a normalized Rec.709 (Cb, Cr) vectorscope density
+ * grid (values 0..255). Invoked only when the user switches the scope to Vectorscopio.
+ */
+export function computeVectorscopeFromCanvas(
+  canvas: HTMLCanvasElement,
+  gridSize = 128
+): Uint8Array | null {
+  if (canvas.width <= 0 || canvas.height <= 0) return null;
+  const maxSample = 180;
+  const scale =
+    Math.max(canvas.width, canvas.height) > maxSample
+      ? maxSample / Math.max(canvas.width, canvas.height)
+      : 1;
+  const sw = Math.max(1, Math.round(canvas.width * scale));
+  const sh = Math.max(1, Math.round(canvas.height * scale));
+
+  if (!sharedVectorscopeCanvas) {
+    sharedVectorscopeCanvas = document.createElement("canvas");
+  }
+  if (sharedVectorscopeCanvas.width !== sw || sharedVectorscopeCanvas.height !== sh) {
+    sharedVectorscopeCanvas.width = sw;
+    sharedVectorscopeCanvas.height = sh;
+  }
+  const sctx = getSrgb2dContext(sharedVectorscopeCanvas, true);
+  if (!sctx) return null;
+  sctx.clearRect(0, 0, sw, sh);
+  sctx.drawImage(canvas, 0, 0, sw, sh);
+
+  let data: Uint8ClampedArray;
+  try {
+    data = sctx.getImageData(0, 0, sw, sh).data;
+  } catch {
+    return null;
+  }
+
+  const bins = new Uint32Array(gridSize * gridSize);
+  const half = (gridSize - 1) * 0.5;
+  let maxHit = 1;
+
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i] / 255;
+    const g = data[i + 1] / 255;
+    const b = data[i + 2] / 255;
+    // Rec.709 chroma coordinates in [-0.5, +0.5]
+    const cb = -0.114572 * r - 0.385428 * g + 0.5 * b;
+    const cr = 0.5 * r - 0.454153 * g - 0.045847 * b;
+    // Gentle zoom (1.85×) matches DaVinci Resolve vectorscope readability
+    const gx = Math.round(half + cb * 1.85 * gridSize * 0.5);
+    const gy = Math.round(half - cr * 1.85 * gridSize * 0.5);
+    if (gx >= 0 && gx < gridSize && gy >= 0 && gy < gridSize) {
+      const idx = gy * gridSize + gx;
+      const v = bins[idx] + 1;
+      bins[idx] = v;
+      if (v > maxHit) maxHit = v;
+    }
+  }
+
+  const out = new Uint8Array(gridSize * gridSize);
+  const logMax = Math.log1p(maxHit);
+  for (let i = 0; i < bins.length; i++) {
+    if (bins[i] > 0) {
+      out[i] = Math.min(255, Math.round((Math.log1p(bins[i]) / logMax) * 255));
+    }
+  }
+  return out;
 }
 
 /**
