@@ -33,7 +33,13 @@ import {
   computeHistogramInWorker,
   refineMaskInWorker,
 } from "./studioWorkerClient";
-import { clamp, loadImageElement } from "@/lib/utils";
+import {
+  OrientedImageSource,
+  clamp,
+  getSrgb2dContext,
+  loadImageElement,
+  loadOrientedImageSource,
+} from "@/lib/utils";
 
 type CachedCanvasSurface = HTMLCanvasElement | OffscreenCanvas;
 
@@ -61,27 +67,42 @@ const maskAlphaCache = new Map<
   { layerId: string; key: string; canvas: CachedCanvasSurface }
 >();
 const maskImageCache = new Map<string, HTMLImageElement>();
-const imageCache = new Map<string, HTMLImageElement>();
+const imageCache = new Map<string, OrientedImageSource>();
 const proxySourceCache = new Map<
   string,
   { src: string; width: number; height: number; surface: CachedCanvasSurface }
 >();
 
-async function getCachedImage(src: string): Promise<HTMLImageElement> {
+function isImageSourceReady(entry: OrientedImageSource): boolean {
+  if (entry.isBitmap) {
+    return entry.width > 0 && entry.height > 0;
+  }
+  const img = entry.source as HTMLImageElement;
+  return img.complete && img.naturalWidth > 0;
+}
+
+async function getCachedImage(src: string): Promise<OrientedImageSource> {
   const existing = imageCache.get(src);
-  if (existing && existing.complete && existing.naturalWidth > 0) {
+  if (existing && isImageSourceReady(existing)) {
     // Touch key to approximate LRU order
     imageCache.delete(src);
     imageCache.set(src, existing);
     return existing;
   }
-  const img = await loadImageElement(src);
-  imageCache.set(src, img);
+  if (existing) {
+    existing.close();
+    imageCache.delete(src);
+  }
+  const oriented = await loadOrientedImageSource(src);
+  imageCache.set(src, oriented);
   if (imageCache.size > 8) {
     const firstKey = imageCache.keys().next().value;
-    if (firstKey) imageCache.delete(firstKey);
+    if (firstKey) {
+      imageCache.get(firstKey)?.close();
+      imageCache.delete(firstKey);
+    }
   }
-  return img;
+  return oriented;
 }
 
 /** Silently warms up an adjacent photo (prev/next) into the bounded image cache. */
@@ -114,12 +135,12 @@ async function getCachedMaskImage(dataUrl: string): Promise<HTMLImageElement> {
  */
 function getOrBuildProxySource(
   src: string,
-  img: HTMLImageElement,
+  source: CanvasImageSource,
   targetW: number,
   targetH: number,
   maxEdge: number
 ): CanvasImageSource {
-  if (maxEdge <= 0 || maxEdge > 1200) return img;
+  if (maxEdge <= 0 || maxEdge > 1200) return source;
   const key = `${src.length}:${src.slice(0, 64)}:${maxEdge}`;
   const cached = proxySourceCache.get(key);
   if (cached && cached.width === targetW && cached.height === targetH) {
@@ -129,13 +150,10 @@ function getOrBuildProxySource(
     releaseSurface(cached.surface);
   }
   const surface = createCachedSurface(targetW, targetH);
-  const pctx = surface.getContext("2d") as
-    | CanvasRenderingContext2D
-    | OffscreenCanvasRenderingContext2D
-    | null;
-  if (!pctx) return img;
+  const pctx = getSrgb2dContext(surface, false);
+  if (!pctx) return source;
   pctx.clearRect(0, 0, targetW, targetH);
-  pctx.drawImage(img, 0, 0, targetW, targetH);
+  pctx.drawImage(source, 0, 0, targetW, targetH);
 
   proxySourceCache.set(key, { src, width: targetW, height: targetH, surface });
   if (proxySourceCache.size > 3) {
@@ -1295,8 +1313,14 @@ function applyZonesToCanvas(
 }
 
 export interface RenderResultOptions {
-  /** Max longest edge for interactive preview. Pass 0 or undefined for full resolution. */
+  /** Max longest edge for interactive preview. Pass 0 or undefined for full HiDPI resolution. */
   maxEdge?: number;
+  /** Displayed CSS width in logical pixels (used with devicePixelRatio for Retina sharpness). */
+  displayWidth?: number;
+  /** Displayed CSS height in logical pixels (used with devicePixelRatio for Retina sharpness). */
+  displayHeight?: number;
+  /** Device pixel ratio clamped to [1, 2] for crisp HiDPI rendering. */
+  devicePixelRatio?: number;
   /** Whether to draw ruby-red mask overlays for layers with overlayVisible */
   showMaskOverlays?: boolean;
   /** Force skipping all layers (renders pure untouched original) */
@@ -1470,7 +1494,7 @@ export async function renderPhotoToCanvas(
   meanDelta: number;
   stale?: boolean;
 }> {
-  const img = await getCachedImage(photo.src);
+  const oriented = await getCachedImage(photo.src);
   if (options?.isStale?.()) {
     return {
       width: outputCanvas.width,
@@ -1483,19 +1507,39 @@ export async function renderPhotoToCanvas(
     };
   }
 
-  const natW = img.naturalWidth || photo.width || 1200;
-  const natH = img.naturalHeight || photo.height || 1600;
+  // Strictly preserve EXIF-oriented natural dimensions & aspect ratio
+  const natW = oriented.width || photo.width || 1200;
+  const natH = oriented.height || photo.height || 1600;
   const maxEdge = options?.maxEdge ?? 0;
-  const scale = maxEdge > 0 && Math.max(natW, natH) > maxEdge ? maxEdge / Math.max(natW, natH) : 1;
-  const targetW = Math.max(1, Math.round(natW * scale));
-  const targetH = Math.max(1, Math.round(natH * scale));
+
+  let targetW = natW;
+  let targetH = natH;
+  if (maxEdge > 0) {
+    const scale = Math.max(natW, natH) > maxEdge ? maxEdge / Math.max(natW, natH) : 1;
+    targetW = Math.max(1, Math.round(natW * scale));
+    targetH = Math.max(1, Math.round(natH * scale));
+  } else {
+    // Full HiDPI pass: keep at least native pixels, and scale up cleanly to match Retina CSS×DPR (up to 2×)
+    const rawDpr =
+      options?.devicePixelRatio ??
+      (typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1);
+    const dpr = clamp(rawDpr, 1, 2);
+    const dispW = options?.displayWidth ?? 0;
+    const dispH = options?.displayHeight ?? 0;
+    const natMax = Math.max(natW, natH);
+    const reqMax = dispW > 0 && dispH > 0 ? Math.max(dispW, dispH) * dpr : natMax;
+    const desiredMax = Math.min(Math.max(natMax, reqMax), Math.max(natMax, 2560));
+    const scale = desiredMax / natMax;
+    targetW = Math.max(1, Math.round(natW * scale));
+    targetH = Math.max(1, Math.round(natH * scale));
+  }
 
   if (outputCanvas.width !== targetW || outputCanvas.height !== targetH) {
     outputCanvas.width = targetW;
     outputCanvas.height = targetH;
   }
 
-  const ctx = outputCanvas.getContext("2d", { willReadFrequently: true });
+  const ctx = getSrgb2dContext(outputCanvas, true) as CanvasRenderingContext2D | null;
   if (!ctx) {
     return {
       width: targetW,
@@ -1507,9 +1551,12 @@ export async function renderPhotoToCanvas(
     };
   }
 
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = "source-over";
-  const drawSource = getOrBuildProxySource(photo.src, img, targetW, targetH, maxEdge);
+  const drawSource = getOrBuildProxySource(photo.src, oriented.source, targetW, targetH, maxEdge);
   ctx.drawImage(drawSource, 0, 0, targetW, targetH);
 
   const shouldMeasure = !options?.bypassAllLayers && !options?.skipMetrics;
@@ -1520,7 +1567,7 @@ export async function renderPhotoToCanvas(
   if (!options?.bypassAllLayers) {
     const acquired = acquireWorkCanvas(targetW, targetH);
     const workCanvas = acquired.canvas;
-    const workCtx = workCanvas.getContext("2d", { willReadFrequently: true });
+    const workCtx = getSrgb2dContext(workCanvas, true) as CanvasRenderingContext2D | null;
 
     try {
       for (const layer of photo.layers) {
@@ -1579,7 +1626,7 @@ export async function renderPhotoToCanvas(
                 stale: true,
               };
             }
-            workCtx.drawImage(aiImg, 0, 0, targetW, targetH);
+            workCtx.drawImage(aiImg.source, 0, 0, targetW, targetH);
             aiBaseLoaded = true;
           } catch (err) {
             console.warn("No se pudo cargar la capa IA:", err);
@@ -1958,8 +2005,9 @@ export function pruneRenderCaches(
   keepLayerIds?: Set<string>,
   keepMaskDataUrls?: Set<string>
 ): void {
-  for (const key of imageCache.keys()) {
+  for (const [key, entry] of imageCache.entries()) {
     if (!keepSrcs.has(key)) {
+      entry.close();
       imageCache.delete(key);
     }
   }
@@ -1997,6 +2045,9 @@ export function clearRenderCaches(): void {
   }
   maskAlphaCache.clear();
   maskImageCache.clear();
+  for (const entry of imageCache.values()) {
+    entry.close();
+  }
   imageCache.clear();
   for (const entry of proxySourceCache.values()) {
     releaseSurface(entry.surface);

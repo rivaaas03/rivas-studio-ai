@@ -101,10 +101,21 @@ export function CanvasViewport({
   const showOriginal = holdOriginal || toggleOriginal;
 
   const [rendering, setRendering] = useState(false);
-  const [renderedSize, setRenderedSize] = useState<{ w: number; h: number }>({
+  const [isProxyActive, setIsProxyActive] = useState(false);
+  const [renderedSize, setRenderedSize] = useState<{
+    photoId: string | null;
+    w: number;
+    h: number;
+  }>({
+    photoId: null,
     w: 896,
     h: 1152,
   });
+  const [displayMetrics, setDisplayMetrics] = useState<{
+    w: number;
+    h: number;
+    dpr: number;
+  }>({ w: 0, h: 0, dpr: 1 });
   const [layersApplied, setLayersApplied] = useState(0);
   const [renderDebug, setRenderDebug] = useState<{
     version: number;
@@ -210,7 +221,38 @@ export function CanvasViewport({
     };
   }, []);
 
-  // Render untouched Before canvas ONLY when photo source or view mode changes (never during drag)
+  // Track stage CSS dimensions and devicePixelRatio (clamped to [1, 2]) for crisp HiDPI rendering
+  useEffect(() => {
+    const el = stageRef.current;
+    const measure = () => {
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const cs = window.getComputedStyle(el);
+      const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+      const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+      // Subtract 2px for the 1px border on imageFrameRef so inner canvas box matches exact aspect ratio
+      const w = Math.max(0, Math.floor(rect.width - padX - 2));
+      const h = Math.max(0, Math.floor(rect.height - padY - 2));
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      setDisplayMetrics((prev) =>
+        prev.w === w && prev.h === h && prev.dpr === dpr ? prev : { w, h, dpr }
+      );
+    };
+    measure();
+
+    let ro: ResizeObserver | null = null;
+    if (el && typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(measure);
+      ro.observe(el);
+    }
+    window.addEventListener("resize", measure);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
+
+  // Render untouched Before canvas at full HiDPI resolution (matching After canvas pixel-for-pixel)
   const photoSrc = photo?.src ?? null;
   useEffect(() => {
     if (!photo || !photoSrc) return;
@@ -220,19 +262,32 @@ export function CanvasViewport({
     if (!beforeTarget) return;
 
     renderPhotoToCanvas(photo, beforeTarget, {
-      maxEdge: 1200,
+      maxEdge: 0,
+      displayWidth: displayMetrics.w || undefined,
+      displayHeight: displayMetrics.h || undefined,
+      devicePixelRatio: displayMetrics.dpr,
       bypassAllLayers: true,
       showMaskOverlays: false,
       skipMetrics: true,
-    }).catch((err) => {
-      if (!cancelled) console.error("Error en renderizado base:", err);
-    });
+    })
+      .then((res) => {
+        if (!cancelled && res.width > 0 && res.height > 0) {
+          setRenderedSize((prev) =>
+            prev.photoId === photo.id && prev.w === res.width && prev.h === res.height
+              ? prev
+              : { photoId: photo.id, w: res.width, h: res.height }
+          );
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) console.error("Error en renderizado base:", err);
+      });
 
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activePhotoId, photoSrc, viewMode]);
+  }, [activePhotoId, photoSrc, viewMode, displayMetrics.w, displayMetrics.h, displayMetrics.dpr]);
 
   const renderKey = useMemo(
     () => (photo ? computePhotoRenderKey(photo, viewMode) : ""),
@@ -381,7 +436,7 @@ export function CanvasViewport({
 
   // 60 fps rAF render pipeline:
   // - While dragging (`isInteracting`), renders a cached <=1200px proxy with zero metric/histogram readbacks
-  // - On `pointerup` (`!isInteracting`), cancels any pending frame and dispatches a full-resolution pass + histogram
+  // - On `pointerup` (`!isInteracting`), cancels any pending frame and dispatches a full HiDPI pass + histogram
   useEffect(() => {
     if (!photo) return;
     const justReleased = wasInteractingRef.current && !isInteracting;
@@ -413,6 +468,9 @@ export function CanvasViewport({
       try {
         const result = await renderPhotoToCanvas(job.photo, afterTarget, {
           maxEdge: job.isInteracting ? 1200 : 0,
+          displayWidth: displayMetrics.w || undefined,
+          displayHeight: displayMetrics.h || undefined,
+          devicePixelRatio: displayMetrics.dpr,
           showMaskOverlays: true,
           bypassAllLayers: false,
           skipMetrics: job.isInteracting,
@@ -421,8 +479,15 @@ export function CanvasViewport({
         });
         if (result.stale || token !== renderTokenRef.current) return;
 
+        setIsProxyActive(job.isInteracting);
         if (!job.isInteracting) {
-          setRenderedSize({ w: result.width, h: result.height });
+          setRenderedSize((prev) =>
+            prev.photoId === job.photo.id &&
+            prev.w === result.width &&
+            prev.h === result.height
+              ? prev
+              : { photoId: job.photo.id, w: result.width, h: result.height }
+          );
           setLayersApplied(result.layersApplied);
           setRenderDebug({
             version: result.renderVersion,
@@ -444,7 +509,16 @@ export function CanvasViewport({
     renderRafRef.current = window.requestAnimationFrame(() => {
       void executeRender();
     });
-  }, [photo, renderKey, viewMode, isInteracting, scheduleHistogramUpdate]);
+  }, [
+    photo,
+    renderKey,
+    viewMode,
+    isInteracting,
+    displayMetrics.w,
+    displayMetrics.h,
+    displayMetrics.dpr,
+    scheduleHistogramUpdate,
+  ]);
 
   const computeNormalizedPointer = useCallback((clientX: number, clientY: number) => {
     const el = imageFrameRef.current;
@@ -729,6 +803,9 @@ export function CanvasViewport({
                   data-layers-applied={layersApplied}
                   data-pixels-modified={String(renderDebug.modified)}
                   data-mean-delta={renderDebug.meanDelta.toFixed(2)}
+                  data-proxy-active={String(isProxyActive)}
+                  data-dpr={String(displayMetrics.dpr)}
+                  data-buffer-size={`${renderedSize.w}x${renderedSize.h}`}
                   className="max-h-full max-w-full object-contain"
                 />
                 <span className="pointer-events-none absolute left-2.5 top-2 font-mono text-[11px] font-normal tracking-[-0.006em] text-[#fc5f2b] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
@@ -736,7 +813,35 @@ export function CanvasViewport({
                 </span>
               </div>
             </div>
-          ) : (
+          ) : (() => {
+            const frameW =
+              renderedSize.photoId === photo.id && renderedSize.w > 0
+                ? renderedSize.w
+                : photo.width || renderedSize.w || 1;
+            const frameH =
+              renderedSize.photoId === photo.id && renderedSize.h > 0
+                ? renderedSize.h
+                : photo.height || renderedSize.h || 1;
+            const frameAspect = frameW / Math.max(1, frameH);
+            const hasStage = displayMetrics.w > 0 && displayMetrics.h > 0;
+            const stageAspect = hasStage ? displayMetrics.w / Math.max(1, displayMetrics.h) : frameAspect;
+            const fitStyle: React.CSSProperties = hasStage
+              ? frameAspect > stageAspect
+                ? {
+                    width: `${Math.max(1, Math.round(displayMetrics.w))}px`,
+                    height: `${Math.max(1, Math.round(displayMetrics.w / frameAspect))}px`,
+                  }
+                : {
+                    width: `${Math.max(1, Math.round(displayMetrics.h * frameAspect))}px`,
+                    height: `${Math.max(1, Math.round(displayMetrics.h))}px`,
+                  }
+              : {
+                  aspectRatio: `${frameW} / ${frameH}`,
+                  maxHeight: "100%",
+                  maxWidth: "100%",
+                };
+
+            return (
             <div
               ref={imageFrameRef}
               onMouseDown={(e) => {
@@ -767,13 +872,8 @@ export function CanvasViewport({
                 if (canBrushNow || spaceHeld) return;
                 toggleSmartZoomAtPoint(e.clientX, e.clientY);
               }}
-              className="relative flex max-h-full max-w-full items-center justify-center overflow-hidden rounded-[5px] border border-white/[0.08] bg-[#0b0b0d]"
-              style={{
-                aspectRatio: `${photo.width || renderedSize.w} / ${photo.height || renderedSize.h}`,
-                height: "100%",
-                maxHeight: "100%",
-                maxWidth: "100%",
-              }}
+              className="relative box-content flex items-center justify-center overflow-hidden rounded-[5px] border border-white/[0.08] bg-[#0b0b0d]"
+              style={fitStyle}
             >
               {/* After (full composited stack) */}
               <canvas
@@ -782,6 +882,9 @@ export function CanvasViewport({
                 data-layers-applied={layersApplied}
                 data-pixels-modified={String(renderDebug.modified)}
                 data-mean-delta={renderDebug.meanDelta.toFixed(2)}
+                data-proxy-active={String(isProxyActive)}
+                data-dpr={String(displayMetrics.dpr)}
+                data-buffer-size={`${renderedSize.w}x${renderedSize.h}`}
                 className="block h-full w-full object-contain"
               />
 
@@ -872,7 +975,8 @@ export function CanvasViewport({
                 />
               )}
             </div>
-          )}
+            );
+          })()}
         </div>
 
         {/* Discreet corner render spinner */}

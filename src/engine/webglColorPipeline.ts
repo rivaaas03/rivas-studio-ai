@@ -267,6 +267,19 @@ function getWebGLState(): WebGLState | null {
     return null;
   }
 
+  try {
+    if ("drawingBufferColorSpace" in gl) {
+      (gl as WebGL2RenderingContext & { drawingBufferColorSpace: string }).drawingBufferColorSpace =
+        "srgb";
+    }
+    if ("unpackColorSpace" in gl) {
+      (gl as WebGL2RenderingContext & { unpackColorSpace: string }).unpackColorSpace = "srgb";
+    }
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+  } catch {
+    // Ignore on browsers without WebGL2 color space properties
+  }
+
   const vs = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
   const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
   if (!vs || !fs) {
