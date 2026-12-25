@@ -20,6 +20,7 @@ import {
   InspectorMode,
   LayerType,
   PhotoAsset,
+  SkinRetouchStage,
   StudioPreset,
   StudioProject,
   SyncOptions,
@@ -46,6 +47,7 @@ import {
 import { createDefaultCurves } from "@/engine/curveUtils";
 import { applyBrushDabToMask, fillMask, invertMask } from "@/engine/maskUtils";
 import {
+  generateSurgicalSkinMasks,
   segmentImageZone,
   setSegmentationProviderMode,
 } from "@/engine/segmentationEngine";
@@ -65,6 +67,7 @@ import {
   serializeProject,
 } from "@/engine/storage";
 import {
+  clamp,
   compressImportedImage,
   downloadDataUrl,
   downloadTextFile,
@@ -138,7 +141,16 @@ export function StudioEditor() {
   const [genFillLoading, setGenFillLoading] = useState(false);
   const [genFillError, setGenFillError] = useState<string | null>(null);
   const [genFillDismissed, setGenFillDismissed] = useState(false);
-  const [skinRetouchLoading, setSkinRetouchLoading] = useState(false);
+  const [skinRetouchStage, setSkinRetouchStage] = useState<SkinRetouchStage>("idle");
+  const skinRetouchTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (skinRetouchTimerRef.current !== null) {
+        window.clearTimeout(skinRetouchTimerRef.current);
+      }
+    };
+  }, []);
 
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const activeProviderId =
@@ -1854,10 +1866,25 @@ export function StudioEditor() {
     ]
   );
 
-  // On-demand fal.ai AI Skin Retouch (mounts non-destructive 'Piel — IA' layer at 70% above Revelado Base)
+  // On-demand Intelligent AI Skin Retouch pipeline:
+  // 1) Local MediaPipe surgical masks (skin - eyes/eyebrows/lips/eyelashes, feathered) + optional Gemini Vision intensity diagnosis (0.45..0.75, default 0.60)
+  // 2) Controlled fal.ai queue call (strictly on button click)
+  // 3) Non-destructive 'Piel — IA' layer mounted directly above 'Revelado Base'
   const handleRunAiSkinRetouch = useCallback(async () => {
-    if (!activePhoto || skinRetouchLoading) return;
-    setSkinRetouchLoading(true);
+    if (
+      !activePhoto ||
+      skinRetouchStage === "analyzing" ||
+      skinRetouchStage === "retouching"
+    ) {
+      return;
+    }
+
+    if (skinRetouchTimerRef.current !== null) {
+      window.clearTimeout(skinRetouchTimerRef.current);
+      skinRetouchTimerRef.current = null;
+    }
+
+    setSkinRetouchStage("analyzing");
     try {
       // Export clean current composite up to 1280px (no ruby-red mask overlays)
       const imageDataUrl = await exportRenderedPhoto(
@@ -1867,10 +1894,56 @@ export function StudioEditor() {
         1280
       );
 
+      // Run MediaPipe surgical skin/protection mask pair + optional Gemini Vision diagnosis in parallel
+      type SkinDiagnosisPayload = {
+        configured?: boolean;
+        suggestedIntensity?: number;
+        nota?: string;
+      };
+      const diagnosePromise: Promise<SkinDiagnosisPayload> = fetch(
+        "/api/ai-skin-diagnose",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ imageDataUrl }),
+        }
+      )
+        .then(async (diagRes): Promise<SkinDiagnosisPayload> => {
+          const text = await diagRes.text();
+          try {
+            return JSON.parse(text) as SkinDiagnosisPayload;
+          } catch {
+            return { configured: false, suggestedIntensity: 0.6 };
+          }
+        })
+        .catch((): SkinDiagnosisPayload => ({
+          configured: false,
+          suggestedIntensity: 0.6,
+        }));
+
+      const [surgical, diagnosis] = await Promise.all([
+        generateSurgicalSkinMasks(activePhoto.src, {
+          sampleKey: activePhoto.sampleKey,
+          resolution: 320,
+          featherPx: 2.8,
+          preferLocal: aiMode === "simulated",
+        }),
+        diagnosePromise,
+      ]);
+
+      const rawIntensity =
+        typeof diagnosis.suggestedIntensity === "number" &&
+        Number.isFinite(diagnosis.suggestedIntensity)
+          ? diagnosis.suggestedIntensity
+          : 0.6;
+      const suggestedOpacity = Math.round(clamp(rawIntensity, 0.45, 0.75) * 100);
+
+      setSkinRetouchStage("retouching");
+
       const res = await fetch("/api/ai-skin-retouch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ imageDataUrl, intensity: 75 }),
+        body: JSON.stringify({ imageDataUrl, intensity: suggestedOpacity }),
       });
 
       const rawText = await res.text();
@@ -1882,6 +1955,7 @@ export function StudioEditor() {
       }
 
       if (!res.ok || !payload.imageDataUrl) {
+        setSkinRetouchStage("idle");
         pushToast(
           payload.error ||
             `No se pudo retocar la piel con fal.ai (HTTP ${res.status}).`,
@@ -1890,46 +1964,34 @@ export function StudioEditor() {
         return;
       }
 
-      // Reuse existing skin mask if present; otherwise segment skin automatically
-      const existingSkinMask = [...activePhoto.layers]
-        .reverse()
-        .find((l) => l.type === "skin" && l.mask.dataUrl)?.mask;
-
-      let skinMask = existingSkinMask;
-      if (!skinMask) {
-        const seg = await segmentImageZone(activePhoto.src, "skin", {
-          sampleKey: activePhoto.sampleKey,
-          resolution: 256,
-        });
-        skinMask = seg.mask;
-      }
-
       // Snapshot layer stack so Ctrl/Cmd+Z cleanly removes/restores 'Piel — IA'
       pushLayerStackSnapshot(activePhoto);
 
       const newLayer = createDefaultLayer("ai-fill", {
         name: "Piel — IA",
-        opacity: 70,
+        opacity: suggestedOpacity,
         blendMode: "normal",
         aiFill: {
-          prompt: "Retoque de piel profesional (fal.ai)",
+          prompt: diagnosis.configured
+            ? `Retoque editorial fal.ai · opacidad sugerida ${suggestedOpacity}%${diagnosis.nota ? ` (${diagnosis.nota})` : ""}`
+            : `Retoque editorial fal.ai · opacidad inicial ${suggestedOpacity}%`,
           imageDataUrl: payload.imageDataUrl,
           model: payload.model,
           createdAt: new Date().toISOString(),
         },
         mask: {
-          ...skinMask,
+          ...surgical.compositeMask,
           enabled: true,
           overlayVisible: false,
           zone: "skin",
-          feather: Math.max(12, skinMask.feather ?? 0),
-          revision: skinMask.revision + 1,
+          feather: Math.max(14, surgical.compositeMask.feather ?? 0),
+          revision: surgical.compositeMask.revision + 1,
         },
       });
 
       updateActivePhoto((p) => {
         const nextLayers = [...p.layers];
-        // Place directly above 'Revelado Base' (bottom unmasked color layer), or index 1
+        // Place directly above 'Revelado Base' (bottom unmasked color layer), never overwriting RAW/base
         const baseIdx = nextLayers.findIndex(
           (l) => l.type === "color" && !(l.mask.enabled && l.mask.dataUrl)
         );
@@ -1942,18 +2004,29 @@ export function StudioEditor() {
         };
       });
 
-      pushToast("Capa \"Piel — IA\" (70%) añadida. Ctrl+Z para deshacer.", "success");
+      setSkinRetouchStage("done");
+      skinRetouchTimerRef.current = window.setTimeout(() => {
+        setSkinRetouchStage("idle");
+        skinRetouchTimerRef.current = null;
+      }, 2200);
+
+      const maskNote = surgical.fallbackUsed ? "máscara local" : "MediaPipe";
+      const diagNote = diagnosis.configured ? " · diagnóstico Gemini" : "";
+      pushToast(
+        `Capa "Piel — IA" (${suggestedOpacity}%, ${maskNote}${diagNote}) añadida. Ctrl+Z para deshacer.`,
+        "success"
+      );
     } catch (err) {
       console.error(err);
+      setSkinRetouchStage("idle");
       pushToast("Error de conexión al retocar piel con fal.ai.", "error");
-    } finally {
-      setSkinRetouchLoading(false);
     }
   }, [
     activePhoto,
+    aiMode,
     pushLayerStackSnapshot,
     pushToast,
-    skinRetouchLoading,
+    skinRetouchStage,
     updateActivePhoto,
   ]);
 
@@ -2348,7 +2421,7 @@ export function StudioEditor() {
             onRunAutoSegment={handleRunAutoSegment}
             onLinkOrCreateZoneLayer={handleLinkOrCreateZoneLayer}
             onSplitSkinLayers={handleSplitSkinLayers}
-            skinRetouchLoading={skinRetouchLoading}
+            skinRetouchStage={skinRetouchStage}
             onRunAiSkinRetouch={handleRunAiSkinRetouch}
           />
         </div>

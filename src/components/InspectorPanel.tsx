@@ -3,6 +3,7 @@
 import React, { useContext, useState } from "react";
 import {
   Activity,
+  Check,
   ChevronDown,
   ChevronRight,
   Disc,
@@ -41,6 +42,7 @@ import {
   EffectsParams,
   HistogramData,
   InspectorMode,
+  SkinRetouchStage,
   StudioPreset,
   ZoneId,
   ZoneParamsMap,
@@ -113,7 +115,7 @@ interface InspectorPanelProps {
   onRunAutoSegment: (zone: ZoneId) => void;
   onLinkOrCreateZoneLayer: (zone: ZoneId) => void;
   onSplitSkinLayers: () => void;
-  skinRetouchLoading?: boolean;
+  skinRetouchStage?: SkinRetouchStage;
   onRunAiSkinRetouch?: () => void;
 }
 
@@ -184,7 +186,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
   onRunAutoSegment,
   onLinkOrCreateZoneLayer,
   onSplitSkinLayers,
-  skinRetouchLoading = false,
+  skinRetouchStage = "idle",
   onRunAiSkinRetouch,
 }: InspectorPanelProps) {
   const notifyDrag = useContext(StudioInteractionContext);
@@ -846,15 +848,32 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                                 <button
                                   type="button"
                                   id="btn-ai-skin-retouch"
-                                  disabled={skinRetouchLoading}
+                                  disabled={
+                                    skinRetouchStage === "analyzing" ||
+                                    skinRetouchStage === "retouching"
+                                  }
                                   onClick={onRunAiSkinRetouch}
-                                  title="Retoca la piel bajo demanda con fal.ai y crea la capa 'Piel — IA' al 70% sobre Revelado Base"
-                                  className="studio-press flex w-full items-center justify-center gap-1.5 rounded-[7.5px] border border-[#fc5f2b]/50 bg-[#fc5f2b]/14 py-1.5 text-[11px] font-medium text-[#fc5f2b] transition-colors hover:bg-[#fc5f2b]/22 disabled:cursor-not-allowed disabled:opacity-55"
+                                  title="Diagnóstico facial local (protege ojos, cejas y labios) + retoque bajo demanda con fal.ai en capa 'Piel — IA' sobre Revelado Base"
+                                  className={`studio-press flex w-full items-center justify-center gap-1.5 rounded-[7.5px] border py-1.5 text-[11px] font-medium transition-colors disabled:cursor-not-allowed ${
+                                    skinRetouchStage === "done"
+                                      ? "border-emerald-500/45 bg-emerald-500/12 text-emerald-300"
+                                      : "border-[#fc5f2b]/50 bg-[#fc5f2b]/14 text-[#fc5f2b] hover:bg-[#fc5f2b]/22 disabled:opacity-65"
+                                  }`}
                                 >
-                                  {skinRetouchLoading ? (
+                                  {skinRetouchStage === "analyzing" ? (
                                     <>
                                       <Loader2 className="h-3 w-3 animate-spin" />
-                                      <span>Procesando...</span>
+                                      <span>Analizando rostro...</span>
+                                    </>
+                                  ) : skinRetouchStage === "retouching" ? (
+                                    <>
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                      <span>Retocando piel...</span>
+                                    </>
+                                  ) : skinRetouchStage === "done" ? (
+                                    <>
+                                      <Check className="h-3 w-3" />
+                                      <span>Listo</span>
                                     </>
                                   ) : (
                                     <>

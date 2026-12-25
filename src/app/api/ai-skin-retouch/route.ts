@@ -103,7 +103,7 @@ export async function POST(req: Request) {
   const intensity =
     typeof body.intensity === "number" && Number.isFinite(body.intensity)
       ? Math.max(10, Math.min(100, body.intensity))
-      : 75;
+      : 60;
   // Map 10..100 intensity to natural lora_scale range (0.35..1.15)
   const loraScale = Number((0.35 + ((intensity - 10) / 90) * 0.8).toFixed(2));
 

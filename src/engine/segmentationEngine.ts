@@ -26,6 +26,20 @@ export interface SegmentationResult {
   fallbackReason?: string;
 }
 
+export interface SurgicalSkinMasksResult {
+  /** Raw skin matte (face oval + optional neck/body skin, excluding hair/bg) */
+  skinMask: LayerMask;
+  /** Protection matte covering eyes, eyelashes padding, eyebrows, and lips */
+  protectionMask: LayerMask;
+  /** Final feathered surgical matte: skinMask - protectionMask */
+  compositeMask: LayerMask;
+  confidence: number;
+  providerId: string;
+  durationMs: number;
+  fallbackUsed?: boolean;
+  fallbackReason?: string;
+}
+
 export interface ISegmentationProvider {
   readonly id: string;
   readonly name: string;
@@ -151,6 +165,46 @@ function featherCanvas(canvas: HTMLCanvasElement, featherPx: number): void {
   bctx.drawImage(canvas, 0, 0);
   bctx.filter = "none";
   ctx.drawImage(blurCanvas, 0, 0);
+}
+
+function flattenMaskCanvas(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const flat = ctx.getImageData(0, 0, w, h);
+  const fd = flat.data;
+  for (let i = 0; i < fd.length; i += 4) {
+    const v = Math.round((fd[i] * fd[i + 3]) / 255);
+    fd[i] = fd[i + 1] = fd[i + 2] = v;
+    fd[i + 3] = 255;
+  }
+  ctx.putImageData(flat, 0, 0);
+}
+
+function drawLandmarkPolygon(
+  targetCtx: CanvasRenderingContext2D,
+  landmarks: { x: number; y: number }[],
+  indices: number[],
+  w: number,
+  h: number,
+  strokePadPx = 0
+): void {
+  targetCtx.beginPath();
+  indices.forEach((lmIdx, i) => {
+    const pt = landmarks[lmIdx];
+    if (!pt) return;
+    const px = pt.x * w;
+    const py = pt.y * h;
+    if (i === 0) targetCtx.moveTo(px, py);
+    else targetCtx.lineTo(px, py);
+  });
+  targetCtx.closePath();
+  targetCtx.fill();
+  if (strokePadPx > 0) {
+    targetCtx.save();
+    targetCtx.lineWidth = strokePadPx;
+    targetCtx.lineJoin = "round";
+    targetCtx.lineCap = "round";
+    targetCtx.stroke();
+    targetCtx.restore();
+  }
 }
 
 /**
@@ -296,6 +350,190 @@ export class LocalSimulatedSegmentationProvider implements ISegmentationProvider
         revision: 1,
       },
       confidence: options?.sampleKey ? 0.94 : 0.72,
+      providerId: this.id,
+      durationMs: Math.round(performance.now() - start),
+    };
+  }
+
+  /**
+   * Builds separate skinMask, protectionMask (eyes/eyebrows/eyelashes/lips),
+   * and feathered compositeMask (skinMask - protectionMask) using calibrated geometry.
+   */
+  async buildSurgicalSkinMasks(
+    imageSrc: string,
+    options?: SegmentationOptions
+  ): Promise<SurgicalSkinMasksResult> {
+    const start = performance.now();
+    const longest = options?.resolution ?? 320;
+    const img = await loadImageElement(imageSrc);
+    const scale = longest / Math.max(img.naturalWidth, img.naturalHeight, 1);
+    const w = Math.max(64, Math.round(img.naturalWidth * scale));
+    const h = Math.max(64, Math.round(img.naturalHeight * scale));
+
+    const geo = options?.sampleKey
+      ? SAMPLE_GEOMETRY[options.sampleKey]
+      : GENERIC_PORTRAIT_GEOMETRY;
+
+    const srcCanvas = document.createElement("canvas");
+    srcCanvas.width = w;
+    srcCanvas.height = h;
+    const srcCtx = srcCanvas.getContext("2d");
+    srcCtx?.drawImage(img, 0, 0, w, h);
+    const srcPixels = srcCtx?.getImageData(0, 0, w, h).data;
+
+    // 1. Skin matte (face + neck + optional hands refined by YCbCr likelihood)
+    const skinCanvas = document.createElement("canvas");
+    skinCanvas.width = w;
+    skinCanvas.height = h;
+    const sctx = skinCanvas.getContext("2d");
+    if (!sctx) {
+      throw new Error("No se pudo inicializar el lienzo de piel.");
+    }
+    sctx.fillStyle = "#000000";
+    sctx.fillRect(0, 0, w, h);
+    drawSoftEllipse(sctx, w, h, geo.face, "rgba(255,255,255,1)", 0.58);
+    drawSoftEllipse(sctx, w, h, geo.neck, "rgba(255,255,255,0.9)", 0.45);
+    if (geo.hands) {
+      drawSoftEllipse(sctx, w, h, geo.hands, "rgba(255,255,255,0.85)", 0.4);
+    }
+    if (srcPixels) {
+      const maskImg = sctx.getImageData(0, 0, w, h);
+      const m = maskImg.data;
+      for (let i = 0; i < m.length; i += 4) {
+        const prior = m[i] / 255;
+        if (prior < 0.01) {
+          m[i] = m[i + 1] = m[i + 2] = 0;
+          m[i + 3] = 255;
+          continue;
+        }
+        const skin = skinLikelihood(srcPixels[i], srcPixels[i + 1], srcPixels[i + 2]);
+        const combined = prior * (0.35 + 0.65 * Math.pow(skin, 0.7));
+        const val = Math.round(clamp(combined * 255, 0, 255));
+        m[i] = m[i + 1] = m[i + 2] = val;
+        m[i + 3] = 255;
+      }
+      sctx.putImageData(maskImg, 0, 0);
+    }
+
+    // 2. Protection matte: eyes + eyelash padding, eyebrows, and lips
+    const protCanvas = document.createElement("canvas");
+    protCanvas.width = w;
+    protCanvas.height = h;
+    const pctx = protCanvas.getContext("2d");
+    if (!pctx) {
+      throw new Error("No se pudo inicializar la máscara de protección.");
+    }
+    pctx.fillStyle = "#000000";
+    pctx.fillRect(0, 0, w, h);
+
+    // Eyes with slight vertical/horizontal margin for eyelashes
+    drawSoftEllipse(
+      pctx,
+      w,
+      h,
+      { ...geo.leftEye, rx: geo.leftEye.rx * 1.18, ry: geo.leftEye.ry * 1.45 },
+      "rgba(255,255,255,1)",
+      0.55
+    );
+    drawSoftEllipse(
+      pctx,
+      w,
+      h,
+      { ...geo.rightEye, rx: geo.rightEye.rx * 1.18, ry: geo.rightEye.ry * 1.45 },
+      "rgba(255,255,255,1)",
+      0.55
+    );
+    // Eyebrows estimated just above eyes
+    drawSoftEllipse(
+      pctx,
+      w,
+      h,
+      {
+        cx: geo.leftEye.cx,
+        cy: geo.leftEye.cy - geo.leftEye.ry * 1.55,
+        rx: geo.leftEye.rx * 1.25,
+        ry: geo.leftEye.ry * 0.8,
+      },
+      "rgba(255,255,255,0.98)",
+      0.5
+    );
+    drawSoftEllipse(
+      pctx,
+      w,
+      h,
+      {
+        cx: geo.rightEye.cx,
+        cy: geo.rightEye.cy - geo.rightEye.ry * 1.55,
+        rx: geo.rightEye.rx * 1.25,
+        ry: geo.rightEye.ry * 0.8,
+      },
+      "rgba(255,255,255,0.98)",
+      0.5
+    );
+    // Lips estimated at lower third of face oval
+    const mouthCx = (geo.leftEye.cx + geo.rightEye.cx) * 0.5;
+    const mouthCy = geo.face.cy + geo.face.ry * 0.42;
+    drawSoftEllipse(
+      pctx,
+      w,
+      h,
+      {
+        cx: mouthCx,
+        cy: mouthCy,
+        rx: geo.face.rx * 0.34,
+        ry: geo.face.ry * 0.14,
+      },
+      "rgba(255,255,255,0.98)",
+      0.52
+    );
+    featherCanvas(protCanvas, Math.max(2.6, w * 0.01));
+
+    // 3. Composite surgical mask = skinMask - protectionMask + soft feather
+    const compCanvas = document.createElement("canvas");
+    compCanvas.width = w;
+    compCanvas.height = h;
+    const cctx = compCanvas.getContext("2d");
+    if (!cctx) {
+      throw new Error("No se pudo componer la máscara de piel.");
+    }
+    cctx.drawImage(skinCanvas, 0, 0);
+    cctx.save();
+    cctx.globalCompositeOperation = "destination-out";
+    cctx.drawImage(protCanvas, 0, 0);
+    cctx.restore();
+    flattenMaskCanvas(cctx, w, h);
+    featherCanvas(compCanvas, options?.featherPx ?? 2.8);
+
+    const baseMeta = {
+      enabled: true,
+      overlayVisible: false,
+      width: w,
+      height: h,
+      source: "simulated-ai" as const,
+      zone: "skin" as const,
+      revision: 1,
+    };
+
+    return {
+      skinMask: {
+        ...baseMeta,
+        dataUrl: skinCanvas.toDataURL("image/png"),
+        feather: 12,
+        expand: 0,
+      },
+      protectionMask: {
+        ...baseMeta,
+        dataUrl: protCanvas.toDataURL("image/png"),
+        feather: 8,
+        expand: 0,
+      },
+      compositeMask: {
+        ...baseMeta,
+        dataUrl: compCanvas.toDataURL("image/png"),
+        feather: 16,
+        expand: 0,
+      },
+      confidence: options?.sampleKey ? 0.92 : 0.7,
       providerId: this.id,
       durationMs: Math.round(performance.now() - start),
     };
@@ -676,6 +914,211 @@ export class MediaPipeSegmentationProvider implements ISegmentationProvider {
       };
     }
   }
+
+  /**
+   * Builds separate surgical masks via MediaPipe FaceLandmarker + Selfie Multiclass Segmenter:
+   * - skinMask: face oval + neck/body skin (excluding hair, clothing, background)
+   * - protectionMask: eyes (with eyelash stroke pad), eyebrows, and lips
+   * - compositeMask: skinMask - protectionMask with soft feather for invisible transitions
+   */
+  async buildSurgicalSkinMasks(
+    imageSrc: string,
+    options?: SegmentationOptions
+  ): Promise<SurgicalSkinMasksResult> {
+    if (options?.preferLocal || typeof window === "undefined") {
+      return this.fallback.buildSurgicalSkinMasks(imageSrc, options);
+    }
+
+    const start = performance.now();
+    try {
+      const img = await loadImageElement(imageSrc);
+      const longest = options?.resolution ?? 320;
+      const scale = longest / Math.max(img.naturalWidth, img.naturalHeight, 1);
+      const w = Math.max(64, Math.round(img.naturalWidth * scale));
+      const h = Math.max(64, Math.round(img.naturalHeight * scale));
+
+      const [landmarkerRes, segmenterRes] = await Promise.allSettled([
+        this.getFaceLandmarker().then((lm) => lm.detect(img)),
+        this.getImageSegmenter().then((seg) => seg.segment(img)),
+      ]);
+
+      const landmarks =
+        landmarkerRes.status === "fulfilled"
+          ? landmarkerRes.value.faceLandmarks?.[0]
+          : undefined;
+      const categoryMask =
+        segmenterRes.status === "fulfilled"
+          ? segmenterRes.value.categoryMask
+          : undefined;
+
+      if (!landmarks && !categoryMask) {
+        const fb = await this.fallback.buildSurgicalSkinMasks(imageSrc, options);
+        return {
+          ...fb,
+          fallbackUsed: true,
+          fallbackReason:
+            "No se detectó rostro ni piel con MediaPipe — se usó máscara quirúrgica de respaldo.",
+        };
+      }
+
+      // 1. Raw skin mask canvas (face-skin + body-skin + exact face oval)
+      const skinCanvas = document.createElement("canvas");
+      skinCanvas.width = w;
+      skinCanvas.height = h;
+      const sctx = skinCanvas.getContext("2d");
+      if (!sctx) {
+        throw new Error("Contexto de piel no disponible.");
+      }
+      sctx.fillStyle = "#000000";
+      sctx.fillRect(0, 0, w, h);
+
+      if (categoryMask) {
+        const mw = categoryMask.width;
+        const mh = categoryMask.height;
+        const cats = categoryMask.getAsUint8Array();
+        const segCanvas = document.createElement("canvas");
+        segCanvas.width = mw;
+        segCanvas.height = mh;
+        const mctx = segCanvas.getContext("2d");
+        if (mctx) {
+          const outImg = mctx.createImageData(mw, mh);
+          const out = outImg.data;
+          for (let i = 0; i < cats.length; i++) {
+            const cat = cats[i];
+            const isSkin = cat === 2 || cat === 3;
+            const p = i * 4;
+            out[p] = isSkin ? 255 : 0;
+            out[p + 1] = isSkin ? 255 : 0;
+            out[p + 2] = isSkin ? 255 : 0;
+            out[p + 3] = 255;
+          }
+          mctx.putImageData(outImg, 0, 0);
+          sctx.drawImage(segCanvas, 0, 0, w, h);
+        }
+        categoryMask.close();
+      }
+
+      if (landmarks && landmarks.length >= 455) {
+        const faceMask = document.createElement("canvas");
+        faceMask.width = w;
+        faceMask.height = h;
+        const fctx = faceMask.getContext("2d");
+        if (fctx) {
+          fctx.fillStyle = "#000000";
+          fctx.fillRect(0, 0, w, h);
+          fctx.fillStyle = "#ffffff";
+          drawLandmarkPolygon(fctx, landmarks, FACE_OVAL_INDICES, w, h);
+          sctx.save();
+          sctx.globalCompositeOperation = "lighten";
+          sctx.drawImage(faceMask, 0, 0);
+          sctx.restore();
+        }
+      }
+
+      // 2. Protection mask: eyes (with stroke pad for eyelashes), eyebrows, and lips
+      const protCanvas = document.createElement("canvas");
+      protCanvas.width = w;
+      protCanvas.height = h;
+      const pctx = protCanvas.getContext("2d");
+      if (!pctx) {
+        throw new Error("Contexto de protección no disponible.");
+      }
+      pctx.fillStyle = "#000000";
+      pctx.fillRect(0, 0, w, h);
+
+      if (landmarks && landmarks.length >= 455) {
+        const eyelashPad = Math.max(2, Math.round(w * 0.01));
+        const browLipPad = Math.max(1.5, Math.round(w * 0.006));
+        pctx.fillStyle = "#ffffff";
+        pctx.strokeStyle = "#ffffff";
+        drawLandmarkPolygon(pctx, landmarks, LEFT_EYE_INDICES, w, h, eyelashPad);
+        drawLandmarkPolygon(pctx, landmarks, RIGHT_EYE_INDICES, w, h, eyelashPad);
+        drawLandmarkPolygon(pctx, landmarks, LEFT_EYEBROW_INDICES, w, h, browLipPad);
+        drawLandmarkPolygon(pctx, landmarks, RIGHT_EYEBROW_INDICES, w, h, browLipPad);
+        drawLandmarkPolygon(pctx, landmarks, LIPS_OUTER_INDICES, w, h, browLipPad);
+        featherCanvas(protCanvas, Math.max(3.2, w * 0.011));
+      } else {
+        // Fallback protection geometry if only ImageSegmenter succeeded
+        const geo = options?.sampleKey
+          ? SAMPLE_GEOMETRY[options.sampleKey]
+          : GENERIC_PORTRAIT_GEOMETRY;
+        drawSoftEllipse(
+          pctx,
+          w,
+          h,
+          { ...geo.leftEye, rx: geo.leftEye.rx * 1.18, ry: geo.leftEye.ry * 1.45 },
+          "rgba(255,255,255,1)",
+          0.55
+        );
+        drawSoftEllipse(
+          pctx,
+          w,
+          h,
+          { ...geo.rightEye, rx: geo.rightEye.rx * 1.18, ry: geo.rightEye.ry * 1.45 },
+          "rgba(255,255,255,1)",
+          0.55
+        );
+        featherCanvas(protCanvas, Math.max(2.8, w * 0.01));
+      }
+
+      // 3. Final surgical composite: skinMask - protectionMask + soft feather
+      const compCanvas = document.createElement("canvas");
+      compCanvas.width = w;
+      compCanvas.height = h;
+      const cctx = compCanvas.getContext("2d");
+      if (!cctx) {
+        throw new Error("Contexto compuesto de piel no disponible.");
+      }
+      cctx.drawImage(skinCanvas, 0, 0);
+      cctx.save();
+      cctx.globalCompositeOperation = "destination-out";
+      cctx.drawImage(protCanvas, 0, 0);
+      cctx.restore();
+      flattenMaskCanvas(cctx, w, h);
+      featherCanvas(compCanvas, options?.featherPx ?? 2.8);
+
+      const baseMeta = {
+        enabled: true,
+        overlayVisible: false,
+        width: w,
+        height: h,
+        source: "mediapipe" as const,
+        zone: "skin" as const,
+        revision: 1,
+      };
+
+      return {
+        skinMask: {
+          ...baseMeta,
+          dataUrl: skinCanvas.toDataURL("image/png"),
+          feather: 12,
+          expand: 0,
+        },
+        protectionMask: {
+          ...baseMeta,
+          dataUrl: protCanvas.toDataURL("image/png"),
+          feather: 8,
+          expand: 0,
+        },
+        compositeMask: {
+          ...baseMeta,
+          dataUrl: compCanvas.toDataURL("image/png"),
+          feather: 16,
+          expand: 0,
+        },
+        confidence: landmarks ? 0.97 : 0.89,
+        providerId: this.id,
+        durationMs: Math.round(performance.now() - start),
+      };
+    } catch {
+      const fb = await this.fallback.buildSurgicalSkinMasks(imageSrc, options);
+      return {
+        ...fb,
+        fallbackUsed: true,
+        fallbackReason: "MediaPipe no disponible offline — fallback local aplicado.",
+      };
+    }
+  }
 }
 
 /**
@@ -708,9 +1151,66 @@ export async function segmentImageZone(
   return activeProvider.segmentZone(imageSrc, zone, options);
 }
 
+// In-memory cache of paired surgical skin + protection masks (FIFO capped at 12 entries)
+const MAX_SURGICAL_CACHE = 12;
+const surgicalSkinMaskCache = new Map<string, SurgicalSkinMasksResult>();
+
+function makeSurgicalCacheKey(
+  imageSrc: string,
+  mode: "mediapipe" | "simulated",
+  options?: SegmentationOptions
+): string {
+  const res = options?.resolution ?? 320;
+  const sample = options?.sampleKey ?? "custom";
+  const prefix = imageSrc.slice(0, 64);
+  const suffix = imageSrc.slice(-32);
+  return `${mode}:${sample}:${res}:${imageSrc.length}:${prefix}:${suffix}`;
+}
+
+/**
+ * Generates and caches surgical skin masks (skinMask, protectionMask, compositeMask).
+ * Subtracts eyes, eyelashes, eyebrows, and lips from skin with soft feathering.
+ */
+export async function generateSurgicalSkinMasks(
+  imageSrc: string,
+  options?: SegmentationOptions
+): Promise<SurgicalSkinMasksResult> {
+  const useLocal = options?.preferLocal || activeProvider.mode === "simulated";
+  const mode: "mediapipe" | "simulated" = useLocal ? "simulated" : "mediapipe";
+  const key = makeSurgicalCacheKey(imageSrc, mode, options);
+
+  const cached = surgicalSkinMaskCache.get(key);
+  if (cached) {
+    return {
+      ...cached,
+      skinMask: { ...cached.skinMask },
+      protectionMask: { ...cached.protectionMask },
+      compositeMask: { ...cached.compositeMask },
+    };
+  }
+
+  const result = useLocal
+    ? await simulatedProvider.buildSurgicalSkinMasks(imageSrc, options)
+    : await mediaPipeProvider.buildSurgicalSkinMasks(imageSrc, options);
+
+  if (surgicalSkinMaskCache.size >= MAX_SURGICAL_CACHE) {
+    const oldestKey = surgicalSkinMaskCache.keys().next().value;
+    if (oldestKey) surgicalSkinMaskCache.delete(oldestKey);
+  }
+  surgicalSkinMaskCache.set(key, result);
+
+  return {
+    ...result,
+    skinMask: { ...result.skinMask },
+    protectionMask: { ...result.protectionMask },
+    compositeMask: { ...result.compositeMask },
+  };
+}
+
 /** Returns anchor positions for eye catchlights / background vignette centering */
 export function getSamplePortraitAnchors(
   sampleKey?: "editorial-01" | "headshot-02" | "lookbook-03"
 ): PortraitGeometry {
   return sampleKey ? SAMPLE_GEOMETRY[sampleKey] : GENERIC_PORTRAIT_GEOMETRY;
 }
+

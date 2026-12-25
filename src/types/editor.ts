@@ -328,3 +328,6 @@ export interface ToastItem {
   message: string;
   tone: "info" | "success" | "warning" | "error";
 }
+
+export type SkinRetouchStage = "idle" | "analyzing" | "retouching" | "done";
+
