@@ -1,15 +1,15 @@
 @import "tailwindcss";
 
 @theme inline {
-  --color-obsidian: #111113;
-  --color-obsidian-deep: #0b0b0d;
-  --color-carbon: #18181b;
-  --color-canvas: #111113;
-  --color-panel: #111113;
-  --color-surface: #18181b;
-  --color-surface-hover: #222226;
-  --color-border-subtle: rgba(255, 255, 255, 0.08);
-  --color-border-strong: #27272a;
+  --color-obsidian: #121212;
+  --color-obsidian-deep: #0d0d0d;
+  --color-carbon: #1a1a1a;
+  --color-canvas: #141414;
+  --color-panel: #121212;
+  --color-surface: #1a1a1a;
+  --color-surface-hover: #222222;
+  --color-border-subtle: rgba(255, 255, 255, 0.06);
+  --color-border-strong: #262626;
   --color-bone: #f4f4f5;
   --color-cream: #e8e6de;
   --color-cream-soft: #dedbc8;
@@ -29,11 +29,12 @@
 
 :root {
   color-scheme: dark;
-  /* Carbon Black & Sunrise Coral precision system */
-  --carbon: #18181b;
-  --carbon-deep: #111113;
-  --hairline: rgba(255, 255, 255, 0.08);
-  --hairline-strong: #27272a;
+  /* Pure Neutral Darkroom & Restrained Coral precision system */
+  --carbon: #1a1a1a;
+  --carbon-deep: #121212;
+  --canvas-neutral: #141414;
+  --hairline: rgba(255, 255, 255, 0.06);
+  --hairline-strong: #262626;
 
   --bone: #f4f4f5;
   --cream: #e8e6de;
@@ -48,7 +49,7 @@
   --coral-border: rgba(252, 95, 43, 0.55);
 
   --emerald: #3fa174;
-  --shadow-micro: 0 2px 2px rgba(0, 0, 0, 0.05);
+  --shadow-micro: none;
 
   --ease-expo-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -63,7 +64,7 @@
 
 html,
 body {
-  background-color: #0b0b0d;
+  background-color: #121212;
   color: #f4f4f5;
   font-family: var(--font-sans);
   letter-spacing: -0.005em;
@@ -194,12 +195,12 @@ body {
   background: rgba(252, 95, 43, 0.52);
 }
 
-/* Precision hairline range input (2px track, minimal notch thumb) */
+/* Precision hairline range input (2px track, discreet native thumb) */
 input[type="range"].c1-range {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
-  height: 14px;
+  height: 16px;
   background: transparent;
   cursor: pointer;
 }
@@ -217,20 +218,27 @@ input[type="range"].c1-range::-webkit-slider-runnable-track {
 input[type="range"].c1-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 5px;
-  height: 10px;
-  border-radius: 1px;
-  background: #e4e4e7;
-  border: 1px solid #111113;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16);
-  margin-top: -4px;
-  transition: background-color var(--t-fast) var(--ease-out), transform var(--t-press) var(--ease-out);
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: #e5e5e5;
+  border: 1.5px solid #141414;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22);
+  margin-top: -3px;
+  transition: background-color 140ms var(--ease-out), transform 120ms var(--ease-out), box-shadow 140ms var(--ease-out);
 }
 
 input[type="range"].c1-range:hover::-webkit-slider-thumb,
 input[type="range"].c1-range:focus-visible::-webkit-slider-thumb {
   background: var(--coral);
-  transform: scaleY(1.18);
+  box-shadow: 0 0 0 2px rgba(252, 95, 43, 0.24);
+  transform: scale(1.22);
+}
+
+input[type="range"].c1-range:active::-webkit-slider-thumb {
+  background: var(--coral);
+  box-shadow: 0 0 0 3px rgba(252, 95, 43, 0.3);
+  transform: scale(1.32);
 }
 
 input[type="range"].c1-range::-moz-range-track {
@@ -240,24 +248,31 @@ input[type="range"].c1-range::-moz-range-track {
 }
 
 input[type="range"].c1-range::-moz-range-thumb {
-  width: 5px;
-  height: 10px;
-  border-radius: 1px;
-  background: #e4e4e7;
-  border: 1px solid #111113;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16);
-  transition: background-color var(--t-fast) var(--ease-out), transform var(--t-press) var(--ease-out);
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: #e5e5e5;
+  border: 1.5px solid #141414;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22);
+  transition: background-color 140ms var(--ease-out), transform 120ms var(--ease-out), box-shadow 140ms var(--ease-out);
 }
 
 input[type="range"].c1-range:hover::-moz-range-thumb,
 input[type="range"].c1-range:focus-visible::-moz-range-thumb {
   background: var(--coral);
-  transform: scaleY(1.18);
+  box-shadow: 0 0 0 2px rgba(252, 95, 43, 0.24);
+  transform: scale(1.22);
 }
 
-/* Flat matte neutral darkroom backdrop */
+input[type="range"].c1-range:active::-moz-range-thumb {
+  background: var(--coral);
+  box-shadow: 0 0 0 3px rgba(252, 95, 43, 0.3);
+  transform: scale(1.32);
+}
+
+/* Pure neutral darkroom gray backdrop (zero blue tint for accurate color grading) */
 .c1-backdrop-grid {
-  background-color: #111113;
+  background-color: #141414;
 }
 
 @media (prefers-reduced-motion: reduce) {

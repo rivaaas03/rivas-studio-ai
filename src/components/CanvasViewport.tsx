@@ -727,11 +727,11 @@ export function CanvasViewport({
         <div
           className={`flex max-w-md flex-col items-center rounded-[15px] border border-dashed px-8 py-9 text-center transition-colors ${
             isDragOverFile
-              ? "border-[#fc5f2b] bg-[#18181b]"
-              : "border-white/[0.12] bg-[#18181b]"
+              ? "border-[#fc5f2b] bg-[#1a1a1a]"
+              : "border-white/[0.12] bg-[#1a1a1a]"
           }`}
         >
-          <div className="mb-3.5 flex h-10 w-10 items-center justify-center rounded-[7.5px] border border-white/[0.08] bg-[#111113] text-[#fc5f2b]">
+          <div className="mb-3.5 flex h-10 w-10 items-center justify-center rounded-[7.5px] border border-white/[0.06] bg-[#121212] text-[#fc5f2b]">
             <ImagePlus className="h-4 w-4" />
           </div>
           <h2 className="text-[15px] font-normal tracking-[-0.02em] text-[#f4f4f5]">
@@ -752,7 +752,7 @@ export function CanvasViewport({
             <button
               type="button"
               onClick={onLoadSamples}
-              className="flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-[#111113] px-3.5 py-1.5 text-[12px] font-normal text-[#e4e4e7] transition-colors hover:border-white/[0.24]"
+              className="flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-[#121212] px-3.5 py-1.5 text-[12px] font-normal text-[#e4e4e7] transition-colors hover:border-white/[0.24]"
             >
               <Sparkles className="h-3 w-3 text-[#fc5f2b]" />
               Cargar muestra
@@ -764,7 +764,7 @@ export function CanvasViewport({
   }
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col bg-[#111113] select-none">
+    <div className="relative flex min-h-0 flex-1 flex-col bg-[#121212] select-none">
       {/* Main Interactive Stage */}
       <div
         ref={stageRef}
@@ -806,15 +806,15 @@ export function CanvasViewport({
       >
         {/* Discreet Preset Hover Preview indicator */}
         {isPresetPreview && (
-          <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 rounded-full border border-[#fc5f2b]/50 bg-[#18181b]/92 px-3 py-1 font-mono text-[10.5px] tracking-[-0.006em] text-[#fc5f2b] backdrop-blur-md">
+          <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 rounded-full border border-[#fc5f2b]/50 bg-[#1a1a1a]/92 px-3 py-1 font-mono text-[10.5px] tracking-[-0.006em] text-[#fc5f2b] backdrop-blur-md">
             Vista previa preset
           </div>
         )}
 
         {/* Drag-file overlay */}
         {isDragOverFile && (
-          <div className="pointer-events-none absolute inset-3 z-30 flex items-center justify-center rounded-[15px] border border-dashed border-[#fc5f2b] bg-[#111113]/75 backdrop-blur-[2px]">
-            <div className="flex items-center gap-2 rounded-[15px] border border-white/[0.08] bg-[#18181b] px-4 py-2 text-[12.5px] font-medium text-[#f4f4f5] shadow-[0_2px_2px_rgba(0,0,0,0.05)]">
+          <div className="pointer-events-none absolute inset-3 z-30 flex items-center justify-center rounded-[15px] border border-dashed border-[#fc5f2b] bg-[#121212]/75 backdrop-blur-[2px]">
+            <div className="flex items-center gap-2 rounded-[15px] border border-white/[0.06] bg-[#1a1a1a] px-4 py-2 text-[12.5px] font-medium text-[#f4f4f5] shadow-[0_2px_2px_rgba(0,0,0,0.05)]">
               <ImagePlus className="h-4 w-4 text-[#fc5f2b]" />
               Suelta para añadir a la sesión
             </div>
@@ -831,16 +831,16 @@ export function CanvasViewport({
         >
           {viewMode === "side-by-side" ? (
             <div className="grid h-full w-full max-w-[1200px] grid-cols-2 items-center gap-2.5">
-              <div className="relative flex h-full items-center justify-center overflow-hidden rounded-[5px] border border-white/[0.08] bg-[#0b0b0d]">
+              <div className="relative flex h-full items-center justify-center overflow-hidden rounded-[4px] border border-white/[0.06] bg-[#0d0d0d]">
                 <canvas
                   ref={sideBeforeRef}
                   className="max-h-full max-w-full object-contain"
                 />
-                <span className="pointer-events-none absolute left-2.5 top-2 font-mono text-[11px] font-normal tracking-[-0.006em] text-[#f4f4f5]/75 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+                <span className="pointer-events-none absolute left-2.5 top-2 font-mono text-[10.5px] font-normal tracking-[-0.006em] text-[#f5f5f5]/70 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
                   Antes
                 </span>
               </div>
-              <div className="relative flex h-full items-center justify-center overflow-hidden rounded-[5px] border border-white/[0.08] bg-[#0b0b0d]">
+              <div className="relative flex h-full items-center justify-center overflow-hidden rounded-[4px] border border-white/[0.06] bg-[#0d0d0d]">
                 <canvas
                   ref={sideAfterRef}
                   data-render-version={renderDebug.version}
@@ -852,7 +852,7 @@ export function CanvasViewport({
                   data-buffer-size={`${renderedSize.w}x${renderedSize.h}`}
                   className="max-h-full max-w-full object-contain"
                 />
-                <span className="pointer-events-none absolute left-2.5 top-2 font-mono text-[11px] font-normal tracking-[-0.006em] text-[#fc5f2b] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+                <span className="pointer-events-none absolute left-2.5 top-2 font-mono text-[10.5px] font-normal tracking-[-0.006em] text-[#f5f5f5]/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
                   Después
                 </span>
               </div>
@@ -916,7 +916,7 @@ export function CanvasViewport({
                 if (canBrushNow || spaceHeld) return;
                 toggleSmartZoomAtPoint(e.clientX, e.clientY);
               }}
-              className="relative box-content flex items-center justify-center overflow-hidden rounded-[5px] border border-white/[0.08] bg-[#0b0b0d]"
+              className="relative box-content flex items-center justify-center overflow-hidden rounded-[4px] border border-white/[0.06] bg-[#0d0d0d]"
               style={fitStyle}
             >
               {/* After (full composited stack) */}
@@ -980,7 +980,7 @@ export function CanvasViewport({
                       e.stopPropagation();
                       setIsDraggingSplit(true);
                     }}
-                    className="absolute top-1/2 z-20 flex h-8 w-5 -translate-x-1/2 -translate-y-1/2 touch-none cursor-ew-resize items-center justify-center rounded-[5px] border border-white/40 bg-[#18181b]/90 text-[#f4f4f5] backdrop-blur-sm transition-colors hover:border-[#fc5f2b] hover:text-[#fc5f2b] lg:h-7 lg:w-4"
+                    className="absolute top-1/2 z-20 flex h-8 w-5 -translate-x-1/2 -translate-y-1/2 touch-none cursor-ew-resize items-center justify-center rounded-[5px] border border-white/40 bg-[#1a1a1a]/90 text-[#f4f4f5] backdrop-blur-sm transition-colors hover:border-[#fc5f2b] hover:text-[#fc5f2b] lg:h-7 lg:w-4"
                     style={{ left: `${splitPosition}%` }}
                   >
                     <span className="flex items-center gap-[2px]">
@@ -1045,8 +1045,8 @@ export function CanvasViewport({
           />
         )}
 
-        {/* Contained Floating Pill Toolbar (#18181b, rounded-[15px]) */}
-        <div className="absolute bottom-2 left-1/2 z-20 flex max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-0.5 overflow-x-auto rounded-[15px] border border-white/[0.08] bg-[#18181b]/95 px-2 py-1 shadow-[0_2px_2px_rgba(0,0,0,0.05)] backdrop-blur-md [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:bottom-3 lg:gap-1 lg:px-2.5 lg:py-1.5">
+        {/* Contained Floating Pill Toolbar (#1a1a1a, rounded-[15px]) */}
+        <div className="absolute bottom-2 left-1/2 z-20 flex max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-0.5 overflow-x-auto rounded-[15px] border border-white/[0.06] bg-[#1a1a1a]/95 px-2 py-1 shadow-[0_2px_2px_rgba(0,0,0,0.05)] backdrop-blur-md [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:bottom-3 lg:gap-1 lg:px-2.5 lg:py-1.5">
           <span className="hidden max-w-[110px] truncate pr-1 font-mono text-[11px] font-normal tracking-[-0.006em] text-[#71717a] lg:inline">
             {photo.width}×{photo.height}
           </span>

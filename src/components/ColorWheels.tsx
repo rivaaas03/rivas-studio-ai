@@ -140,7 +140,7 @@ function ColorWheelControl({
         const hue = wheelCoordsToHueDeg(dx, dy);
         const [ur, ug, ub] = hueDegToUnitRgb(hue);
 
-        // Muted matte disk center (#18181b) fading smoothly to chromatic rim
+        // Muted matte disk center (#1a1a1a) fading smoothly to chromatic rim
         const chromaMix = Math.pow(dist, 1.35) * 0.52;
         const rimBoost = dist > 0.87 ? ((dist - 0.87) / 0.13) * 0.28 : 0;
         const sat = clamp(chromaMix + rimBoost, 0, 0.78);
@@ -348,7 +348,7 @@ function ColorWheelControl({
             resetExact();
           }
         }}
-        className="relative aspect-square w-full max-w-[86px] touch-none cursor-crosshair select-none rounded-full border border-white/[0.1] bg-[#18181b] outline-none transition-colors hover:border-white/[0.2] focus-visible:border-[#fc5f2b]"
+        className="relative aspect-square w-full max-w-[86px] touch-none cursor-crosshair select-none rounded-full border border-white/[0.1] bg-[#1a1a1a] outline-none transition-colors hover:border-white/[0.2] focus-visible:border-[#fc5f2b]"
       >
         <canvas
           ref={canvasRef}
@@ -387,7 +387,7 @@ function ColorWheelControl({
             cx={puckX}
             cy={puckY}
             r={dragging ? 4.4 : 3.8}
-            fill={dragging ? puckColor : "#111113"}
+            fill={dragging ? puckColor : "#121212"}
             stroke={isDirty ? puckColor : "rgba(255,255,255,0.75)"}
             strokeWidth={1.4}
           />

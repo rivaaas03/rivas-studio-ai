@@ -34,7 +34,7 @@ function FilmstripInner({
 
   if (variant === "grid") {
     return (
-      <div className="w-full overflow-x-hidden bg-[#111113] p-3 select-none">
+      <div className="w-full overflow-x-hidden bg-[#121212] p-3 select-none">
         <div className="mb-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className="text-[11.5px] font-medium tracking-[0.01em] text-[#f4f4f5]">
@@ -59,7 +59,7 @@ function FilmstripInner({
                   type="button"
                   onClick={onClearBatchSelection}
                   aria-label="Limpiar selección"
-                  className="flex h-6 w-6 items-center justify-center rounded-full border border-white/[0.08] text-[#a1a1aa]"
+                  className="flex h-6 w-6 items-center justify-center rounded-full border border-white/[0.06] text-[#a1a1aa]"
                 >
                   <X className="h-2.5 w-2.5" />
                 </button>
@@ -87,13 +87,13 @@ function FilmstripInner({
                 }}
                 className={`group relative flex aspect-[4/3] w-full cursor-pointer flex-col overflow-hidden rounded-[7.5px] border transition-colors ${
                   isActive
-                    ? "border-[#fc5f2b] bg-[#18181b]"
+                    ? "border-[#fc5f2b] bg-[#1a1a1a]"
                     : isBatchSelected
-                      ? "border-[#fc5f2b]/65 bg-[#18181b]"
-                      : "border-white/[0.08] bg-[#18181b] hover:border-white/[0.2]"
+                      ? "border-[#fc5f2b]/65 bg-[#1a1a1a]"
+                      : "border-white/[0.06] bg-[#1a1a1a] hover:border-white/[0.2]"
                 }`}
               >
-                <div className="relative flex-1 overflow-hidden bg-[#0b0b0d]">
+                <div className="relative flex-1 overflow-hidden bg-[#0d0d0d]">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={photo.src}
@@ -141,13 +141,13 @@ function FilmstripInner({
                     }}
                     aria-label={`Quitar ${photo.name}`}
                     title="Quitar foto de la sesión"
-                    className="absolute bottom-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-[5px] bg-[#18181b]/90 text-[#a1a1aa] transition-colors hover:text-[#fc5f2b]"
+                    className="absolute bottom-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-[5px] bg-[#1a1a1a]/90 text-[#a1a1aa] transition-colors hover:text-[#fc5f2b]"
                   >
                     <Trash2 className="h-3 w-3" />
                   </button>
                 </div>
 
-                <div className="flex items-center justify-between border-t border-white/[0.06] bg-[#18181b] px-2 py-1">
+                <div className="flex items-center justify-between border-t border-white/[0.06] bg-[#1a1a1a] px-2 py-1">
                   <span className="truncate font-mono text-[10.5px] font-normal tracking-[-0.006em] text-[#a1a1aa]">
                     {photo.name}
                   </span>
@@ -159,7 +159,7 @@ function FilmstripInner({
           <button
             type="button"
             onClick={onImportClick}
-            className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-1.5 rounded-[7.5px] border border-dashed border-white/[0.14] bg-transparent text-[12px] font-normal tracking-[-0.005em] text-[#a1a1aa] transition-colors hover:border-[#fc5f2b]/70 hover:bg-[#18181b] hover:text-[#f4f4f5]"
+            className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-1.5 rounded-[7.5px] border border-dashed border-white/[0.14] bg-transparent text-[12px] font-normal tracking-[-0.005em] text-[#a1a1aa] transition-colors hover:border-[#fc5f2b]/70 hover:bg-[#1a1a1a] hover:text-[#f4f4f5]"
           >
             <ImagePlus className="h-4 w-4" />
             <span>Añadir foto</span>
@@ -170,20 +170,20 @@ function FilmstripInner({
   }
 
   return (
-    <div className="relative flex h-[90px] shrink-0 items-center border-t border-white/[0.08] bg-[#111113] px-3 select-none">
+    <div className="relative flex h-[88px] shrink-0 items-center border-t border-white/[0.06] bg-[#121212] px-3 select-none">
       {/* Compact batch sync action chip when multiple thumbnails are selected */}
       {batchCount > 0 && onSyncSelected && (
-        <div className="absolute -top-8 left-3 z-20 flex items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#18181b]/95 px-2.5 py-1 shadow-[0_4px_12px_rgba(0,0,0,0.45)] backdrop-blur-md">
-          <span className="font-mono text-[10.5px] tabular-nums text-[#f4f4f5]">
+        <div className="absolute -top-8 left-3 z-20 flex items-center gap-1.5 rounded-full border border-white/[0.06] bg-[#1a1a1a]/95 px-2.5 py-1 backdrop-blur-md">
+          <span className="font-mono text-[10.5px] tabular-nums text-[#f5f5f5]">
             {batchCount} {batchCount === 1 ? "seleccionada" : "seleccionadas"}
           </span>
           <button
             type="button"
             id="btn-filmstrip-sync-selected"
             onClick={onSyncSelected}
-            className="flex items-center gap-1 rounded-full bg-[#fc5f2b] px-2.5 py-0.5 text-[10.5px] font-medium text-white hover:bg-[#ff7142]"
+            className="flex items-center gap-1 rounded-full bg-[#f5f5f5] px-2.5 py-0.5 text-[10.5px] font-medium text-[#121212] hover:bg-white"
           >
-            <RefreshCw className="h-2.5 w-2.5" />
+            <RefreshCw className="h-2.5 w-2.5" strokeWidth={1.5} />
             <span>Sincronizar</span>
           </button>
           {onClearBatchSelection && (
@@ -191,9 +191,9 @@ function FilmstripInner({
               type="button"
               onClick={onClearBatchSelection}
               aria-label="Limpiar selección de lote"
-              className="flex h-4 w-4 items-center justify-center rounded-full text-[#71717a] hover:bg-white/[0.08] hover:text-[#f4f4f5]"
+              className="flex h-4 w-4 items-center justify-center rounded-full text-[#737373] hover:bg-white/[0.08] hover:text-[#f5f5f5]"
             >
-              <X className="h-2.5 w-2.5" />
+              <X className="h-2.5 w-2.5" strokeWidth={1.5} />
             </button>
           )}
         </div>
@@ -218,15 +218,15 @@ function FilmstripInner({
                 }
               }}
               title="Clic para abrir · Ctrl/Cmd+clic o casilla para selección múltiple"
-              className={`group relative flex h-[72px] w-[116px] shrink-0 cursor-pointer flex-col overflow-hidden rounded-[5px] border transition-colors ${
+              className={`group relative flex h-[70px] w-[114px] shrink-0 cursor-pointer flex-col overflow-hidden rounded-[4px] border transition-colors ${
                 isActive
-                  ? "border-[#fc5f2b] bg-[#18181b]"
+                  ? "border-[#fc5f2b]/85 bg-[#1a1a1a]"
                   : isBatchSelected
-                    ? "border-[#fc5f2b]/70 bg-[#18181b] ring-1 ring-inset ring-[#fc5f2b]/45"
-                    : "border-white/[0.08] bg-[#18181b] hover:border-white/[0.2]"
+                    ? "border-white/50 bg-[#1a1a1a]"
+                    : "border-white/[0.06] bg-[#1a1a1a] hover:border-white/[0.18]"
               }`}
             >
-              <div className="relative flex-1 overflow-hidden bg-[#0b0b0d]">
+              <div className="relative flex-1 overflow-hidden bg-[#0d0d0d]">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={photo.src}
@@ -234,10 +234,6 @@ function FilmstripInner({
                   draggable={false}
                   className="h-full w-full object-cover object-top"
                 />
-
-                <span className="absolute left-1.5 top-0.5 font-mono text-[10px] font-normal tracking-[-0.006em] tabular-nums text-[#f4f4f5]/85 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
-                  {String(idx + 1).padStart(2, "0")}
-                </span>
 
                 {onToggleBatchPhoto && (
                   <button
@@ -248,13 +244,13 @@ function FilmstripInner({
                     }}
                     aria-label={isBatchSelected ? "Quitar de selección" : "Añadir a selección"}
                     title="Seleccionar para sincronizar por lote"
-                    className={`absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-[4px] border transition-opacity ${
+                    className={`absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-[3px] border transition-opacity ${
                       isBatchSelected
                         ? "border-[#fc5f2b] bg-[#fc5f2b] text-white opacity-100"
-                        : "border-white/[0.35] bg-black/55 text-transparent opacity-0 group-hover:opacity-100"
+                        : "border-white/[0.3] bg-black/50 text-transparent opacity-0 group-hover:opacity-100"
                     }`}
                   >
-                    <Check className="h-2.5 w-2.5" />
+                    <Check className="h-2.5 w-2.5" strokeWidth={1.75} />
                   </button>
                 )}
 
@@ -275,14 +271,17 @@ function FilmstripInner({
                   }}
                   aria-label={`Quitar ${photo.name}`}
                   title="Quitar foto de la sesión"
-                  className="absolute bottom-1 right-1 flex h-4 w-4 items-center justify-center rounded-[5px] bg-[#18181b]/90 text-[#a1a1aa] opacity-0 transition-opacity hover:text-[#fc5f2b] group-hover:opacity-100"
+                  className="absolute bottom-1 right-1 flex h-4 w-4 items-center justify-center rounded-[3px] bg-[#141414]/90 text-[#a3a3a3] opacity-0 transition-opacity hover:text-[#fc5f2b] group-hover:opacity-100"
                 >
-                  <Trash2 className="h-2.5 w-2.5" />
+                  <Trash2 className="h-2.5 w-2.5" strokeWidth={1.5} />
                 </button>
               </div>
 
-              <div className="flex items-center justify-between border-t border-white/[0.06] bg-[#18181b] px-1.5 py-[2px]">
-                <span className="truncate font-mono text-[10px] font-normal tracking-[-0.006em] text-[#a1a1aa]">
+              <div className="flex items-center gap-1 border-t border-white/[0.06] bg-[#161616] px-1.5 py-[2px]">
+                <span className="shrink-0 font-mono text-[9.5px] font-normal tabular-nums text-[#737373]">
+                  {String(idx + 1).padStart(2, "0")}
+                </span>
+                <span className="truncate font-mono text-[9.5px] font-normal tracking-[-0.006em] text-[#a3a3a3]">
                   {photo.name}
                 </span>
               </div>
@@ -293,7 +292,7 @@ function FilmstripInner({
         <button
           type="button"
           onClick={onImportClick}
-          className="flex h-[72px] w-[66px] shrink-0 flex-col items-center justify-center gap-1 rounded-[5px] border border-dashed border-white/[0.12] bg-transparent text-[11px] font-normal tracking-[-0.005em] text-[#71717a] transition-colors hover:border-[#fc5f2b]/70 hover:bg-[#18181b] hover:text-[#f4f4f5]"
+          className="flex h-[72px] w-[66px] shrink-0 flex-col items-center justify-center gap-1 rounded-[5px] border border-dashed border-white/[0.12] bg-transparent text-[11px] font-normal tracking-[-0.005em] text-[#71717a] transition-colors hover:border-[#fc5f2b]/70 hover:bg-[#1a1a1a] hover:text-[#f4f4f5]"
         >
           <ImagePlus className="h-3.5 w-3.5" />
           <span>Añadir</span>

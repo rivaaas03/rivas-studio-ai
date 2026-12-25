@@ -2495,7 +2495,7 @@ export function StudioEditor() {
 
   if (booting || !project) {
     return (
-      <div className="flex h-[100dvh] w-full flex-col items-center justify-center gap-3 bg-[#111113] text-[#a1a1aa]">
+      <div className="flex h-[100dvh] w-full flex-col items-center justify-center gap-3 bg-[#121212] text-[#a1a1aa]">
         <Loader2 className="h-5 w-5 animate-spin text-[#fc5f2b]" />
         <p className="font-mono text-[11px] font-normal tracking-[-0.006em] uppercase">
           Inicializando motor Rivas Studio AI…
@@ -2505,7 +2505,7 @@ export function StudioEditor() {
   }
 
   return (
-    <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-[#111113] text-[#f4f4f5]">
+    <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-[#121212] text-[#f4f4f5]">
       {/* Hidden shared import input for Filmstrip / Empty State */}
       <input
         ref={photoInputRef}
@@ -2621,7 +2621,7 @@ export function StudioEditor() {
 
         {/* Mobile Sessions (Filmstrip Grid) drawer (< lg when tab === "sessions") */}
         {mobileTab === "sessions" && (
-          <div className="c1-scroll order-2 flex min-h-0 w-full flex-1 flex-col overflow-y-auto overflow-x-hidden border-t border-white/[0.08] bg-[#111113] lg:hidden">
+          <div className="c1-scroll order-2 flex min-h-0 w-full flex-1 flex-col overflow-y-auto overflow-x-hidden border-t border-white/[0.06] bg-[#121212] lg:hidden">
             <Filmstrip
               variant="grid"
               photos={project.photos}
@@ -2697,7 +2697,7 @@ export function StudioEditor() {
       {/* Fixed Mobile Bottom Navigation Bar (< lg) */}
       <nav
         aria-label="Paneles de edición"
-        className="flex shrink-0 items-center justify-around border-t border-white/[0.08] bg-[#18181b] px-2 pb-[env(safe-area-inset-bottom)] select-none lg:hidden"
+        className="flex shrink-0 items-center justify-around border-t border-white/[0.06] bg-[#1a1a1a] px-2 pb-[env(safe-area-inset-bottom)] select-none lg:hidden"
       >
         {(
           [

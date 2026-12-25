@@ -94,10 +94,10 @@ export function ExportModal({
         role="dialog"
         aria-modal="true"
         aria-label="Exportar fotografía"
-        className="w-full max-w-sm rounded-[15px] border border-white/[0.08] bg-[#18181b] shadow-[0_2px_2px_rgba(0,0,0,0.05)]"
+        className="w-full max-w-sm rounded-[15px] border border-white/[0.06] bg-[#1a1a1a] shadow-[0_2px_2px_rgba(0,0,0,0.05)]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
+        <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-3">
           <div>
             <h2 className="text-[14px] font-medium tracking-[-0.015em] text-[#f4f4f5]">
               Exportar fotografía
@@ -134,7 +134,7 @@ export function ExportModal({
                     className={`flex w-full items-center justify-between rounded-[7.5px] border px-3 py-2 text-left transition-colors ${
                       active
                         ? "border-[#fc5f2b]/70 bg-[#fc5f2b]/12 text-[#f4f4f5]"
-                        : "border-white/[0.08] bg-[#111113] text-[#d4d4d8] hover:border-white/[0.2] hover:text-[#f4f4f5]"
+                        : "border-white/[0.06] bg-[#121212] text-[#d4d4d8] hover:border-white/[0.2] hover:text-[#f4f4f5]"
                     }`}
                   >
                     <span className="text-[12px] font-medium tracking-[-0.005em]">
@@ -149,7 +149,7 @@ export function ExportModal({
             </div>
           </div>
 
-          <div className="border-t border-white/[0.08] pt-3">
+          <div className="border-t border-white/[0.06] pt-3">
             <span className="mb-2 block font-mono text-[10px] uppercase tracking-[0.06em] text-[#71717a]">
               Opciones avanzadas
             </span>
@@ -170,7 +170,7 @@ export function ExportModal({
                       className={`rounded-[7.5px] border px-2 py-1.5 font-mono text-[11px] font-normal tracking-[-0.006em] transition-colors ${
                         format === opt.value
                           ? "border-[#fc5f2b]/70 bg-[#fc5f2b]/14 text-[#f4f4f5]"
-                          : "border-white/[0.08] bg-[#111113] text-[#a1a1aa] hover:border-white/[0.2] hover:text-[#f4f4f5]"
+                          : "border-white/[0.06] bg-[#121212] text-[#a1a1aa] hover:border-white/[0.2] hover:text-[#f4f4f5]"
                       }`}
                     >
                       {opt.label.split(" ")[0]}
@@ -215,7 +215,7 @@ export function ExportModal({
                       className={`rounded-[7.5px] border px-2 py-1.5 font-mono text-[10.5px] font-normal transition-colors ${
                         maxEdge === res.value
                           ? "border-[#fc5f2b]/70 bg-[#fc5f2b]/14 text-[#f4f4f5]"
-                          : "border-white/[0.08] bg-[#111113] text-[#a1a1aa] hover:border-white/[0.2] hover:text-[#f4f4f5]"
+                          : "border-white/[0.06] bg-[#121212] text-[#a1a1aa] hover:border-white/[0.2] hover:text-[#f4f4f5]"
                       }`}
                     >
                       {res.label}
@@ -227,11 +227,11 @@ export function ExportModal({
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-white/[0.08] px-4 py-3">
+        <div className="flex items-center justify-end gap-2 border-t border-white/[0.06] px-4 py-3">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full border border-white/[0.08] bg-transparent px-3.5 py-1.5 text-[12px] font-normal text-[#a1a1aa] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
+            className="rounded-full border border-white/[0.06] bg-transparent px-3.5 py-1.5 text-[12px] font-normal text-[#a1a1aa] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
           >
             Cancelar
           </button>

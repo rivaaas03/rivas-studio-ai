@@ -487,7 +487,7 @@ export function LibraryGallery() {
 
   if (booting || !project) {
     return (
-      <div className="flex h-[100dvh] w-full flex-col items-center justify-center gap-3 bg-[#111113] text-[#a1a1aa]">
+      <div className="flex h-[100dvh] w-full flex-col items-center justify-center gap-3 bg-[#121212] text-[#a1a1aa]">
         <Loader2 className="h-5 w-5 animate-spin text-[#fc5f2b]" />
         <p className="font-mono text-[11px] uppercase tracking-[-0.006em]">
           Cargando galería de sesión…
@@ -497,7 +497,7 @@ export function LibraryGallery() {
   }
 
   return (
-    <div className="flex min-h-[100dvh] w-full flex-col bg-[#0b0b0d] text-[#f4f4f5]">
+    <div className="flex min-h-[100dvh] w-full flex-col bg-[#0d0d0d] text-[#f4f4f5]">
       <input
         ref={photoInputRef}
         type="file"
@@ -513,25 +513,25 @@ export function LibraryGallery() {
       />
 
       {/* Top Header */}
-      <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-[#111113]/95 px-3 backdrop-blur-md md:px-4">
+      <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] bg-[#121212]/95 px-3 backdrop-blur-md md:px-4">
         <div className="flex min-w-0 items-center gap-2">
           <Link
             href="/"
             title="Ir al Inicio"
-            className="studio-press flex h-7 w-7 shrink-0 items-center justify-center rounded-[7.5px] border border-white/[0.08] bg-[#18181b] text-[#f4f4f5] hover:border-[#fc5f2b]/60 hover:text-[#fc5f2b]"
+            className="studio-press flex h-7 w-7 shrink-0 items-center justify-center rounded-[7.5px] border border-white/[0.06] bg-[#1a1a1a] text-[#f4f4f5] hover:border-[#fc5f2b]/60 hover:text-[#fc5f2b]"
           >
             <Aperture className="h-3.5 w-3.5" />
           </Link>
 
           <Link
             href="/"
-            className="studio-press hidden h-7 items-center gap-1.5 rounded-[7.5px] px-2 text-[12px] text-[#a1a1aa] hover:bg-[#18181b] hover:text-[#f4f4f5] sm:inline-flex"
+            className="studio-press hidden h-7 items-center gap-1.5 rounded-[7.5px] px-2 text-[12px] text-[#a1a1aa] hover:bg-[#1a1a1a] hover:text-[#f4f4f5] sm:inline-flex"
           >
             <Home className="h-3 w-3" />
             <span>Inicio</span>
           </Link>
 
-          <span className="inline-flex h-7 items-center gap-1.5 rounded-[7.5px] border border-white/[0.08] bg-[#18181b] px-2.5 text-[12px] text-[#f4f4f5]">
+          <span className="inline-flex h-7 items-center gap-1.5 rounded-[7.5px] border border-white/[0.06] bg-[#1a1a1a] px-2.5 text-[12px] text-[#f4f4f5]">
             <LayoutGrid className="h-3 w-3 text-[#fc5f2b]" />
             <span>Galería</span>
           </span>
@@ -564,7 +564,7 @@ export function LibraryGallery() {
           <button
             type="button"
             onClick={() => photoInputRef.current?.click()}
-            className="studio-press inline-flex h-7 items-center gap-1.5 rounded-[7.5px] border border-white/[0.08] bg-[#18181b] px-2.5 text-[11.5px] text-[#d4d4d8] hover:border-white/[0.2] hover:text-[#f4f4f5]"
+            className="studio-press inline-flex h-7 items-center gap-1.5 rounded-[7.5px] border border-white/[0.06] bg-[#1a1a1a] px-2.5 text-[11.5px] text-[#d4d4d8] hover:border-white/[0.2] hover:text-[#f4f4f5]"
           >
             <ImagePlus className="h-3 w-3" />
             <span className="hidden sm:inline">Importar</span>
@@ -603,7 +603,7 @@ export function LibraryGallery() {
       </header>
 
       {/* Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#111113]/60 px-3 py-2.5 md:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#121212]/60 px-3 py-2.5 md:px-5">
         <div
           role="tablist"
           aria-label="Filtros de galería"
@@ -631,7 +631,7 @@ export function LibraryGallery() {
                     ? tab.id === "alerts"
                       ? "border-[#f59e0b]/55 bg-[#f59e0b]/15 text-[#fbbf24]"
                       : "border-[#fc5f2b]/55 bg-[#fc5f2b]/14 text-[#f4f4f5]"
-                    : "border-white/[0.08] bg-[#18181b] text-[#a1a1aa] hover:border-white/[0.16] hover:text-[#f4f4f5]"
+                    : "border-white/[0.06] bg-[#1a1a1a] text-[#a1a1aa] hover:border-white/[0.16] hover:text-[#f4f4f5]"
                 }`}
               >
                 <span>{tab.label}</span>
@@ -659,7 +659,7 @@ export function LibraryGallery() {
                   ? setSelectedIds([])
                   : setSelectedIds(filteredPhotos.map((p) => p.id))
               }
-              className="rounded-[6px] border border-white/[0.08] bg-[#18181b] px-2 py-0.5 text-[11px] text-[#a1a1aa] hover:text-[#f4f4f5]"
+              className="rounded-[6px] border border-white/[0.06] bg-[#1a1a1a] px-2 py-0.5 text-[11px] text-[#a1a1aa] hover:text-[#f4f4f5]"
             >
               {selectedIds.length === filteredPhotos.length
                 ? "Deseleccionar"
@@ -672,7 +672,7 @@ export function LibraryGallery() {
       {/* Main Grid */}
       <main className="flex-1 px-3 pb-24 pt-4 md:px-5 md:pt-5">
         {filteredPhotos.length === 0 ? (
-          <div className="flex min-h-[45vh] flex-col items-center justify-center rounded-[15px] border border-dashed border-white/[0.1] bg-[#111113] p-8 text-center">
+          <div className="flex min-h-[45vh] flex-col items-center justify-center rounded-[15px] border border-dashed border-white/[0.1] bg-[#121212] p-8 text-center">
             <p className="text-[14px] text-[#d4d4d8]">
               {filter === "alerts"
                 ? "Sin alertas IA pendientes en esta sesión."
@@ -691,7 +691,7 @@ export function LibraryGallery() {
               <button
                 type="button"
                 onClick={() => setFilter("all")}
-                className="mt-4 rounded-full border border-white/[0.12] bg-[#18181b] px-3.5 py-1 text-[12px] text-[#f4f4f5] hover:border-[#fc5f2b]/60"
+                className="mt-4 rounded-full border border-white/[0.12] bg-[#1a1a1a] px-3.5 py-1 text-[12px] text-[#f4f4f5] hover:border-[#fc5f2b]/60"
               >
                 Ver todas
               </button>
@@ -712,26 +712,26 @@ export function LibraryGallery() {
                   data-photo-id={photo.id}
                   onClick={(e) => handleCardClick(e, photo.id)}
                   onDoubleClick={() => openPhotoInEditor(photo.id)}
-                  className={`group relative flex cursor-pointer flex-col overflow-hidden rounded-[12px] border bg-[#141417] transition-all select-none ${
+                  className={`group relative flex cursor-pointer flex-col overflow-hidden rounded-[6px] border bg-[#161616] transition-colors select-none ${
                     isSelected
-                      ? "border-[#fc5f2b] ring-1 ring-[#fc5f2b]/50"
+                      ? "border-[#fc5f2b]/85"
                       : isAlert
-                        ? "border-[#f59e0b]/55 hover:border-[#f59e0b]"
+                        ? "border-[#f59e0b]/45 hover:border-[#f59e0b]/80"
                         : isApproved
-                          ? "border-[#3fa174]/55 hover:border-[#3fa174]"
+                          ? "border-[#3fa174]/45 hover:border-[#3fa174]/80"
                           : isRejected
-                            ? "border-[#ef4444]/35 hover:border-[#ef4444]/65"
-                            : "border-white/[0.08] hover:border-white/[0.2]"
+                            ? "border-[#ef4444]/30 hover:border-[#ef4444]/60"
+                            : "border-white/[0.06] hover:border-white/[0.18]"
                   }`}
                 >
-                  {/* Thumbnail frame */}
-                  <div className="relative aspect-[4/5] w-full overflow-hidden bg-[#0b0b0d]">
+                  {/* Clean thumbnail frame (no overlaid text covering the photograph) */}
+                  <div className="relative aspect-[4/5] w-full overflow-hidden bg-[#0d0d0d]">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={photo.src}
                       alt={photo.name}
                       draggable={false}
-                      className={`h-full w-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.02] ${
+                      className={`h-full w-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.015] ${
                         isRejected ? "opacity-45 grayscale-[35%]" : ""
                       }`}
                     />
@@ -746,69 +746,55 @@ export function LibraryGallery() {
                         e.stopPropagation();
                         toggleSelectCheckbox(photo.id);
                       }}
-                      className={`absolute left-2 top-2 flex h-5 w-5 items-center justify-center rounded-[5px] border transition-opacity ${
+                      className={`absolute left-2 top-2 flex h-4.5 w-4.5 items-center justify-center rounded-[4px] border transition-opacity ${
                         isSelected
                           ? "border-[#fc5f2b] bg-[#fc5f2b] text-white opacity-100"
-                          : "border-white/35 bg-black/55 text-transparent opacity-0 backdrop-blur-sm group-hover:opacity-100"
+                          : "border-white/30 bg-black/50 text-transparent opacity-0 backdrop-blur-sm group-hover:opacity-100"
                       }`}
                     >
-                      <Check className="h-3 w-3" />
+                      <Check className="h-2.5 w-2.5" strokeWidth={1.75} />
                     </button>
 
-                    {/* Top-right status icon */}
+                    {/* Top-right discreet corner status indicators */}
                     <div className="absolute right-2 top-2 flex items-center gap-1">
                       {edited && (
                         <span
                           title="Con ajustes aplicados"
-                          className="h-2 w-2 rounded-full bg-[#fc5f2b] shadow-[0_0_6px_rgba(252,95,43,0.65)]"
+                          className="h-1.5 w-1.5 rounded-full bg-[#fc5f2b]"
                         />
                       )}
                       {isApproved && (
                         <span
                           title="Aprobada"
-                          className="flex h-5 w-5 items-center justify-center rounded-full bg-[#3fa174]/90 text-white"
+                          className="flex h-4.5 w-4.5 items-center justify-center rounded-full bg-[#3fa174]/90 text-white"
                         >
-                          <Check className="h-3 w-3" />
+                          <Check className="h-2.5 w-2.5" strokeWidth={1.75} />
                         </span>
                       )}
                       {isRejected && (
                         <span
                           title="Descartada"
-                          className="flex h-5 w-5 items-center justify-center rounded-full bg-[#ef4444]/85 text-white"
+                          className="flex h-4.5 w-4.5 items-center justify-center rounded-full bg-[#ef4444]/85 text-white"
                         >
-                          <X className="h-3 w-3" />
+                          <X className="h-2.5 w-2.5" strokeWidth={1.75} />
                         </span>
                       )}
                       {isAlert && !isRejected && (
                         <span
                           title="Sugerida para descartar por IA"
-                          className="flex h-5 w-5 items-center justify-center rounded-full bg-[#f59e0b]/90 text-[#111113]"
+                          className="flex h-4.5 w-4.5 items-center justify-center rounded-full bg-[#f59e0b]/90 text-[#121212]"
                         >
-                          <AlertTriangle className="h-3 w-3" />
+                          <AlertTriangle className="h-2.5 w-2.5" strokeWidth={1.75} />
                         </span>
                       )}
                     </div>
-
-                    {/* AI review flags */}
-                    {photo.culling && photo.culling.flags.length > 0 && (
-                      <div className="absolute inset-x-2 bottom-2 flex flex-wrap gap-1">
-                        {photo.culling.flags.map((flag) => (
-                          <span
-                            key={flag}
-                            className={`rounded-full border px-1.5 py-0.5 font-mono text-[9.5px] leading-none backdrop-blur-md ${CULLING_FLAG_META[flag].colorClass}`}
-                          >
-                            {CULLING_FLAG_META[flag].shortLabel}
-                          </span>
-                        ))}
-                      </div>
-                    )}
                   </div>
 
-                  {/* Metadata & quick review actions */}
-                  <div className="flex flex-col gap-1.5 p-2.5">
+                  {/* Metadata, AI review flags & quick review actions (cleanly below image) */}
+                  <div className="flex flex-col gap-1.5 border-t border-white/[0.06] p-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-[11.5px] font-normal tracking-[-0.005em] text-[#e4e4e7]">
-                        <span className="mr-1.5 font-mono text-[10px] tabular-nums text-[#71717a]">
+                      <span className="truncate text-[11px] font-normal tracking-[-0.005em] text-[#e5e5e5]">
+                        <span className="mr-1.5 font-mono text-[10px] tabular-nums text-[#737373]">
                           {String(idx + 1).padStart(2, "0")}
                         </span>
                         {photo.name}
@@ -816,12 +802,24 @@ export function LibraryGallery() {
                       {photo.culling && (
                         <span
                           title={`Nitidez: ${photo.culling.sharpness}/100`}
-                          className="shrink-0 font-mono text-[10px] tabular-nums text-[#71717a]"
+                          className="shrink-0 font-mono text-[10px] tabular-nums text-[#737373]"
                         >
-                          {photo.culling.sharpness}
+                          {photo.culling.sharpness}%
                         </span>
                       )}
                     </div>
+                    {photo.culling && photo.culling.flags.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {photo.culling.flags.map((flag) => (
+                          <span
+                            key={flag}
+                            className={`rounded-[4px] border px-1.5 py-0.5 font-mono text-[9.5px] leading-none ${CULLING_FLAG_META[flag].colorClass}`}
+                          >
+                            {CULLING_FLAG_META[flag].shortLabel}
+                          </span>
+                        ))}
+                      </div>
+                    )}
 
                     {isAlert && (
                       <div className="flex items-center gap-1 pt-0.5">
@@ -861,7 +859,7 @@ export function LibraryGallery() {
       {selectedIds.length > 0 && (
         <div
           id="library-batch-bar"
-          className="fixed bottom-4 left-1/2 z-40 flex max-w-[calc(100%-20px)] -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#18181b]/95 px-2.5 py-1.5 shadow-[0_8px_30px_rgba(0,0,0,0.5)] backdrop-blur-md"
+          className="fixed bottom-4 left-1/2 z-40 flex max-w-[calc(100%-20px)] -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#1a1a1a]/95 px-2.5 py-1.5 shadow-[0_8px_30px_rgba(0,0,0,0.5)] backdrop-blur-md"
         >
           <span className="shrink-0 pl-1.5 pr-1 font-mono text-[11px] tabular-nums text-[#f4f4f5]">
             {selectedIds.length} sel.
@@ -895,7 +893,7 @@ export function LibraryGallery() {
               type="button"
               id="btn-batch-preset"
               onClick={() => setPresetMenuOpen((o) => !o)}
-              className="studio-press inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-white/[0.1] bg-[#111113] px-2.5 text-[11.5px] text-[#e4e4e7] hover:border-[#fc5f2b]/55"
+              className="studio-press inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-white/[0.1] bg-[#121212] px-2.5 text-[11.5px] text-[#e4e4e7] hover:border-[#fc5f2b]/55"
             >
               <Wand2 className="h-3 w-3 text-[#fc5f2b]" />
               <span className="hidden sm:inline">Preset</span>
@@ -903,7 +901,7 @@ export function LibraryGallery() {
             </button>
 
             {presetMenuOpen && (
-              <div className="absolute bottom-9 left-1/2 z-50 w-52 -translate-x-1/2 overflow-hidden rounded-[12px] border border-white/[0.1] bg-[#18181b] p-1 shadow-[0_8px_28px_rgba(0,0,0,0.55)]">
+              <div className="absolute bottom-9 left-1/2 z-50 w-52 -translate-x-1/2 overflow-hidden rounded-[12px] border border-white/[0.1] bg-[#1a1a1a] p-1 shadow-[0_8px_28px_rgba(0,0,0,0.55)]">
                 <p className="px-2 py-1 font-mono text-[10px] uppercase tracking-[0.04em] text-[#71717a]">
                   Aplicar a {selectedIds.length} {selectedIds.length === 1 ? "foto" : "fotos"}
                 </p>

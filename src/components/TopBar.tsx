@@ -96,7 +96,7 @@ export const TopBar = React.memo(function TopBar({
   };
 
   return (
-    <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-[#111113] px-2.5 select-none md:gap-3 md:px-3">
+    <header className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] bg-[#121212] px-2.5 select-none md:gap-3 md:px-3">
       {/* Left: Brand mark + discreet Inicio link + editable project title */}
       <div className="flex min-w-0 flex-1 items-center gap-1.5 md:flex-none md:gap-2">
         <Link
@@ -104,32 +104,32 @@ export const TopBar = React.memo(function TopBar({
           id="btn-go-home"
           title="Volver a la pantalla de inicio"
           aria-label="Volver a la pantalla de inicio"
-          className="studio-press flex h-7 w-7 shrink-0 items-center justify-center rounded-[7.5px] border border-white/[0.08] bg-[#18181b] text-[#f4f4f5] hover:border-[#fc5f2b]/60 hover:text-[#fc5f2b]"
+          className="studio-press flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded-[6px] border border-white/[0.06] bg-[#1a1a1a] text-[#e5e5e5] hover:border-white/[0.16] hover:text-white"
         >
-          <Aperture className="h-3.5 w-3.5" />
+          <Aperture className="h-3.5 w-3.5" strokeWidth={1.5} />
         </Link>
 
         <Link
           href="/"
           id="link-top-inicio"
-          title="Ir al Inicio"
-          className="studio-press hidden h-7 items-center gap-1.5 rounded-[7.5px] px-2 text-[12px] font-normal tracking-[-0.005em] text-[#a1a1aa] hover:bg-[#18181b] hover:text-[#f4f4f5] sm:inline-flex"
+          title="Inicio"
+          className="studio-press hidden h-6.5 items-center gap-1.5 rounded-[6px] px-2 text-[11.5px] font-normal tracking-[-0.005em] text-[#a3a3a3] hover:bg-white/[0.04] hover:text-[#f5f5f5] sm:inline-flex"
         >
-          <Home className="h-3 w-3" />
+          <Home className="h-3 w-3" strokeWidth={1.5} />
           <span>Inicio</span>
         </Link>
 
         <Link
           href="/library"
           id="link-top-library"
-          title="Abrir Galería de sesión y revisión IA"
-          className="studio-press inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[7.5px] px-2 text-[12px] font-normal tracking-[-0.005em] text-[#a1a1aa] hover:bg-[#18181b] hover:text-[#f4f4f5]"
+          title="Galería de sesión y revisión IA"
+          className="studio-press inline-flex h-6.5 shrink-0 items-center gap-1.5 rounded-[6px] px-2 text-[11.5px] font-normal tracking-[-0.005em] text-[#a3a3a3] hover:bg-white/[0.04] hover:text-[#f5f5f5]"
         >
-          <LayoutGrid className="h-3 w-3" />
+          <LayoutGrid className="h-3 w-3" strokeWidth={1.5} />
           <span className="hidden sm:inline">Galería</span>
         </Link>
 
-        <div className="hidden h-4 w-[1px] bg-white/[0.08] sm:block" />
+        <div className="hidden h-3.5 w-[1px] bg-white/[0.06] sm:block" />
 
         <div className="flex min-w-0 items-center gap-1.5">
           {editing ? (
@@ -148,7 +148,7 @@ export const TopBar = React.memo(function TopBar({
                   setEditing(false);
                 }
               }}
-              className="h-7 w-48 rounded-[7.5px] border border-[#fc5f2b]/70 bg-[#18181b] px-2 text-[13px] font-medium tracking-[-0.015em] text-[#f4f4f5] outline-none"
+              className="h-6.5 w-48 rounded-[6px] border border-[#fc5f2b]/70 bg-[#1a1a1a] px-2 text-[12.5px] font-medium tracking-[-0.015em] text-[#f5f5f5] outline-none"
             />
           ) : (
             <button
@@ -158,13 +158,13 @@ export const TopBar = React.memo(function TopBar({
                 setDraft(projectName);
                 setEditing(true);
               }}
-              title="Haz clic para editar el nombre del proyecto"
-              className="group flex min-w-0 items-center gap-1.5 rounded-[7.5px] px-2 py-0.5 text-left transition-colors hover:bg-[#18181b]"
+              title="Clic para renombrar el proyecto"
+              className="group flex min-w-0 items-center gap-1.5 rounded-[6px] px-1.5 py-0.5 text-left transition-colors hover:bg-white/[0.04]"
             >
-              <h1 className="truncate text-[13px] font-medium tracking-[-0.015em] text-[#f4f4f5]">
+              <h1 className="truncate text-[12.5px] font-medium tracking-[-0.015em] text-[#f5f5f5]">
                 {projectName}
               </h1>
-              <Pencil className="h-2.5 w-2.5 shrink-0 text-[#71717a] opacity-0 transition-opacity group-hover:opacity-100" />
+              <Pencil className="h-2.5 w-2.5 shrink-0 text-[#737373] opacity-0 transition-opacity group-hover:opacity-100" strokeWidth={1.5} />
             </button>
           )}
 
@@ -172,12 +172,12 @@ export const TopBar = React.memo(function TopBar({
             id="autosave-indicator"
             title={
               saveStatus === "saving"
-                ? "Guardando sesión en localStorage…"
+                ? "Guardando sesión automáticamente (debounce 500 ms)…"
                 : saveStatus === "warning"
                   ? "Espacio de almacenamiento limitado — usa Exportar JSON"
-                  : "Sesión guardada localmente"
+                  : "Sesión guardada localmente (Deshacer: Ctrl+Z · Rehacer: Ctrl+Shift+Z)"
             }
-            className="hidden shrink-0 items-center gap-1 font-mono text-[10px] font-normal tracking-[-0.006em] text-[#71717a] sm:inline-flex"
+            className="hidden shrink-0 items-center gap-1 font-mono text-[10px] font-normal tracking-[-0.006em] tabular-nums text-[#737373] sm:inline-flex"
           >
             <span
               className={`h-1.5 w-1.5 rounded-full ${
@@ -199,17 +199,32 @@ export const TopBar = React.memo(function TopBar({
         </div>
       </div>
 
-      {/* Center: Contained subtle view switcher (mirrored in canvas pill) */}
+      {/* Center: Flat minimalist view switcher */}
       <div
         role="group"
         aria-label="Modo de visualización"
-        className="hidden items-center gap-0.5 rounded-[15px] border border-white/[0.08] bg-[#18181b] p-0.5 shadow-[0_2px_2px_rgba(0,0,0,0.05)] md:flex"
+        className="hidden items-center gap-0.5 rounded-[8px] border border-white/[0.06] bg-[#1a1a1a] p-0.5 md:flex"
       >
         {(
           [
-            { id: "split", label: "Dividido", icon: SplitSquareHorizontal },
-            { id: "side-by-side", label: "Lado a lado", icon: Columns2 },
-            { id: "result", label: "Resultado", icon: Square },
+            {
+              id: "split",
+              label: "Dividido",
+              title: "Vista dividida Antes / Después",
+              icon: SplitSquareHorizontal,
+            },
+            {
+              id: "side-by-side",
+              label: "Lado a lado",
+              title: "Comparación lado a lado",
+              icon: Columns2,
+            },
+            {
+              id: "result",
+              label: "Resultado",
+              title: "Solo resultado (alternar Antes / Después: \\ · mantener: Q)",
+              icon: Square,
+            },
           ] as const
         ).map((item) => {
           const Icon = item.icon;
@@ -220,21 +235,24 @@ export const TopBar = React.memo(function TopBar({
               id={`btn-view-${item.id}`}
               type="button"
               onClick={() => onViewModeChange(item.id)}
-              title={item.label}
-              className={`flex h-6 items-center gap-1.5 rounded-[11px] px-2.5 text-[11.5px] font-normal tracking-[-0.005em] transition-colors ${
+              title={item.title}
+              className={`flex h-6 items-center gap-1.5 rounded-[6px] px-2.5 text-[11px] font-normal tracking-[-0.005em] transition-colors ${
                 active
-                  ? "bg-white/[0.08] text-[#f4f4f5]"
-                  : "text-[#71717a] hover:text-[#f4f4f5]"
+                  ? "bg-white/[0.08] text-[#f5f5f5]"
+                  : "text-[#737373] hover:text-[#e5e5e5]"
               }`}
             >
-              <Icon className={`h-3 w-3 ${active ? "text-[#fc5f2b]" : ""}`} />
+              <Icon
+                className={`h-3 w-3 ${active ? "text-[#fc5f2b]" : ""}`}
+                strokeWidth={1.5}
+              />
               <span>{item.label}</span>
             </button>
           );
         })}
       </div>
 
-      {/* Right: Desktop actions (Import, Sync, JSON) + Mobile 3-dots menu + Sunrise Coral Export CTA */}
+      {/* Right: Desktop actions (Import, Sync, JSON) + Mobile 3-dots menu + Export CTA */}
       <div className="flex shrink-0 items-center gap-1.5">
         <input
           ref={photoInputRef}
@@ -268,9 +286,10 @@ export const TopBar = React.memo(function TopBar({
           type="button"
           id="btn-import-photos"
           onClick={() => photoInputRef.current?.click()}
-          className="studio-press hidden h-7 items-center gap-1.5 rounded-[7.5px] border border-white/[0.08] bg-[#18181b] px-2.5 text-[12px] font-normal tracking-[-0.005em] text-[#e4e4e7] hover:border-white/[0.2] hover:text-white md:flex"
+          title="Importar fotografías (JPG / PNG / WEBP)"
+          className="studio-press hidden h-6.5 items-center gap-1.5 rounded-[6px] border border-white/[0.06] bg-[#1a1a1a] px-2.5 text-[11.5px] font-normal tracking-[-0.005em] text-[#d4d4d4] hover:border-white/[0.16] hover:text-white md:flex"
         >
-          <ImagePlus className="h-3 w-3 text-[#a1a1aa]" />
+          <ImagePlus className="h-3 w-3 text-[#a3a3a3]" strokeWidth={1.5} />
           <span>Importar</span>
         </button>
 
@@ -279,10 +298,10 @@ export const TopBar = React.memo(function TopBar({
           id="btn-sync-session"
           disabled={photoCount < 2 || !hasActivePhoto}
           onClick={onOpenSync}
-          title="Copiar ajustes de la foto activa al resto de la sesión"
-          className="hidden h-7 items-center gap-1.5 rounded-[7.5px] border border-white/[0.08] bg-[#18181b] px-2.5 text-[12px] font-normal tracking-[-0.005em] text-[#e4e4e7] transition-colors hover:border-white/[0.2] disabled:opacity-35 md:flex"
+          title="Sincronizar ajustes en lote (Copiar: Ctrl+Shift+C · Pegar: Ctrl+Shift+V)"
+          className="hidden h-6.5 items-center gap-1.5 rounded-[6px] border border-white/[0.06] bg-[#1a1a1a] px-2.5 text-[11.5px] font-normal tracking-[-0.005em] text-[#d4d4d4] transition-colors hover:border-white/[0.16] hover:text-white disabled:opacity-35 md:flex"
         >
-          <RefreshCw className="h-3 w-3 text-[#a1a1aa]" />
+          <RefreshCw className="h-3 w-3 text-[#a3a3a3]" strokeWidth={1.5} />
           <span className="hidden lg:inline">Sincronizar</span>
           <span className="lg:hidden">Sync</span>
         </button>
@@ -293,15 +312,15 @@ export const TopBar = React.memo(function TopBar({
             type="button"
             id="btn-json-menu"
             onClick={() => setJsonMenuOpen((o) => !o)}
-            title="Importar o exportar proyecto JSON (sidecar)"
-            className="flex h-7 items-center gap-1 rounded-[7.5px] border border-white/[0.08] bg-[#18181b] px-2 text-[11px] font-mono font-normal tracking-[-0.006em] text-[#a1a1aa] transition-colors hover:border-white/[0.2] hover:text-[#f4f4f5]"
+            title="Proyecto JSON sidecar (Deshacer: Ctrl+Z · Rehacer: Ctrl+Shift+Z)"
+            className="flex h-6.5 items-center gap-1 rounded-[6px] border border-white/[0.06] bg-[#1a1a1a] px-2 font-mono text-[10.5px] font-normal tracking-[-0.006em] text-[#a3a3a3] transition-colors hover:border-white/[0.16] hover:text-[#f5f5f5]"
           >
-            <FileJson className="h-3 w-3" />
+            <FileJson className="h-3 w-3" strokeWidth={1.5} />
             <span className="hidden xl:inline">JSON</span>
           </button>
 
           {jsonMenuOpen && (
-            <div className="absolute right-0 top-9 z-40 w-56 rounded-[15px] border border-white/[0.08] bg-[#18181b] p-1.5 shadow-[0_2px_2px_rgba(0,0,0,0.05)]">
+            <div className="absolute right-0 top-8.5 z-40 w-56 rounded-[10px] border border-white/[0.06] bg-[#1a1a1a] p-1">
               <button
                 type="button"
                 onClick={() => {
@@ -348,13 +367,13 @@ export const TopBar = React.memo(function TopBar({
             onClick={() => setMobileMenuOpen((o) => !o)}
             aria-label="Más acciones"
             title="Más acciones"
-            className="studio-press flex h-7 w-7 items-center justify-center rounded-[7.5px] border border-white/[0.08] bg-[#18181b] text-[#e4e4e7] hover:border-white/[0.2]"
+            className="studio-press flex h-7 w-7 items-center justify-center rounded-[7.5px] border border-white/[0.06] bg-[#1a1a1a] text-[#e4e4e7] hover:border-white/[0.2]"
           >
             <MoreHorizontal className="h-3.5 w-3.5" />
           </button>
 
           {mobileMenuOpen && (
-            <div className="absolute right-0 top-9 z-50 w-60 rounded-[15px] border border-white/[0.08] bg-[#18181b] p-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.55)]">
+            <div className="absolute right-0 top-9 z-50 w-60 rounded-[15px] border border-white/[0.06] bg-[#1a1a1a] p-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.55)]">
               <div className="px-2 pb-1 pt-0.5 font-mono text-[10px] uppercase tracking-[0.04em] text-[#71717a]">
                 Vista
               </div>
@@ -379,7 +398,7 @@ export const TopBar = React.memo(function TopBar({
                       className={`flex flex-col items-center gap-0.5 rounded-[7.5px] border px-1.5 py-1.5 text-[10px] transition-colors ${
                         active
                           ? "border-[#fc5f2b]/50 bg-[#fc5f2b]/14 text-[#fc5f2b]"
-                          : "border-white/[0.08] bg-[#111113] text-[#a1a1aa]"
+                          : "border-white/[0.06] bg-[#121212] text-[#a1a1aa]"
                       }`}
                     >
                       <Icon className="h-3 w-3" />
@@ -457,9 +476,10 @@ export const TopBar = React.memo(function TopBar({
           id="btn-export-photo"
           disabled={!hasActivePhoto}
           onClick={onOpenExport}
-          className="studio-press flex h-7 items-center gap-1.5 rounded-full bg-[#fc5f2b] px-3 text-[11.5px] font-medium tracking-[-0.005em] text-white transition-colors hover:bg-[#ff7142] disabled:opacity-35 md:px-3.5 md:text-[12px]"
+          title="Exportar fotografía renderizada"
+          className="studio-press flex h-6.5 items-center gap-1.5 rounded-[6px] border border-white/[0.1] bg-[#f5f5f5] px-2.5 text-[11.5px] font-medium tracking-[-0.005em] text-[#121212] transition-colors hover:bg-white disabled:opacity-35 md:px-3"
         >
-          <Download className="h-3 w-3" />
+          <Download className="h-3 w-3" strokeWidth={1.5} />
           <span>Exportar</span>
         </button>
       </div>

@@ -85,10 +85,10 @@ export function PasteAdjustmentsModal({
         role="dialog"
         aria-modal="true"
         aria-label={isCopy ? "Copiar ajustes" : "Pegar ajustes"}
-        className="w-full max-w-sm rounded-[15px] border border-white/[0.08] bg-[#18181b] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+        className="w-full max-w-sm rounded-[15px] border border-white/[0.06] bg-[#1a1a1a] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
+        <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-3">
           <div>
             <h2 className="text-[14px] font-medium tracking-[-0.015em] text-[#f4f4f5]">
               {isCopy ? "Copiar ajustes" : "Pegar ajustes"}
@@ -133,7 +133,7 @@ export function PasteAdjustmentsModal({
           ))}
         </div>
 
-        <div className="flex items-center justify-between border-t border-white/[0.08] px-4 py-3">
+        <div className="flex items-center justify-between border-t border-white/[0.06] px-4 py-3">
           <span className="font-mono text-[10px] text-[#52525b]">
             {isCopy ? "Ctrl/Cmd+Shift+C" : "Ctrl/Cmd+Shift+V"}
           </span>
@@ -141,7 +141,7 @@ export function PasteAdjustmentsModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-full border border-white/[0.08] bg-transparent px-3 py-1.5 text-[12px] font-normal text-[#a1a1aa] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
+              className="rounded-full border border-white/[0.06] bg-transparent px-3 py-1.5 text-[12px] font-normal text-[#a1a1aa] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
             >
               Cancelar
             </button>

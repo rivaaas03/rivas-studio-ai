@@ -42,7 +42,7 @@ export const GenerativeFillBar = React.memo(function GenerativeFillBar({
       id="generative-fill-bar"
       role="region"
       aria-label="Relleno Generativo IA"
-      className="absolute bottom-[56px] left-1/2 z-30 flex w-[min(560px,calc(100%-16px))] -translate-x-1/2 flex-col gap-1.5 rounded-[14px] border border-white/[0.12] bg-[#18181b]/95 p-2 shadow-[0_6px_24px_rgba(0,0,0,0.45)] backdrop-blur-md lg:bottom-[64px]"
+      className="absolute bottom-[56px] left-1/2 z-30 flex w-[min(560px,calc(100%-16px))] -translate-x-1/2 flex-col gap-1.5 rounded-[14px] border border-white/[0.12] bg-[#1a1a1a]/95 p-2 shadow-[0_6px_24px_rgba(0,0,0,0.45)] backdrop-blur-md lg:bottom-[64px]"
       onMouseDown={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
     >
@@ -62,7 +62,7 @@ export const GenerativeFillBar = React.memo(function GenerativeFillBar({
                 setPrompt(chip);
                 submitPrompt(chip);
               }}
-              className="shrink-0 whitespace-nowrap rounded-full border border-white/[0.08] bg-[#111113] px-2.5 py-0.5 text-[10.5px] font-normal tracking-[-0.005em] text-[#d4d4d8] transition-colors hover:border-[#fc5f2b]/60 hover:bg-[#fc5f2b]/12 hover:text-[#f4f4f5] disabled:opacity-40"
+              className="shrink-0 whitespace-nowrap rounded-full border border-white/[0.06] bg-[#121212] px-2.5 py-0.5 text-[10.5px] font-normal tracking-[-0.005em] text-[#d4d4d8] transition-colors hover:border-[#fc5f2b]/60 hover:bg-[#fc5f2b]/12 hover:text-[#f4f4f5] disabled:opacity-40"
             >
               {chip}
             </button>
@@ -99,7 +99,7 @@ export const GenerativeFillBar = React.memo(function GenerativeFillBar({
           }}
           placeholder="Describe qué quitar o cambiar..."
           maxLength={500}
-          className="h-8 min-w-0 flex-1 rounded-[8px] border border-white/[0.08] bg-[#111113] px-2.5 text-[12px] font-normal tracking-[-0.005em] text-[#f4f4f5] placeholder:text-[#71717a] focus:border-[#fc5f2b]/70 focus:outline-none disabled:opacity-50"
+          className="h-8 min-w-0 flex-1 rounded-[8px] border border-white/[0.06] bg-[#121212] px-2.5 text-[12px] font-normal tracking-[-0.005em] text-[#f4f4f5] placeholder:text-[#71717a] focus:border-[#fc5f2b]/70 focus:outline-none disabled:opacity-50"
         />
         <button
           id="btn-generative-fill-submit"

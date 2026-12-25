@@ -123,7 +123,7 @@ const MODE_TABS: {
   id: InspectorMode;
   label: string;
   title: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
 }[] = [
   { id: "develop", label: "Revelado", title: "Revelado: Balance, Tono y Presencia", icon: SlidersHorizontal },
   { id: "masks", label: "Máscaras", title: "Máscaras e IA por Zonas (Piel, Ojos, Ropa, Fondo)", icon: Wand2 },
@@ -190,25 +190,28 @@ export const InspectorPanel = React.memo(function InspectorPanel({
   onRunAiSkinRetouch,
 }: InspectorPanelProps) {
   const notifyDrag = useContext(StudioInteractionContext);
-  const [curvesOpen, setCurvesOpen] = useState(true);
+  const [balanceOpen, setBalanceOpen] = useState(false);
+  const [toneOpen, setToneOpen] = useState(true);
+  const [presenceOpen, setPresenceOpen] = useState(false);
+  const [curvesOpen, setCurvesOpen] = useState(false);
   const [colorWheelsOpen, setColorWheelsOpen] = useState(true);
-  const [colorEditorOpen, setColorEditorOpen] = useState(true);
+  const [colorEditorOpen, setColorEditorOpen] = useState(false);
   const [expandedZone, setExpandedZone] = useState<ZoneId | null>("skin");
   const [selectedColorRange, setSelectedColorRange] = useState<ColorRangeId>("oranges");
 
   if (collapsed) {
     return (
-      <div className="hidden h-full w-9 shrink-0 flex-col items-center border-l border-white/[0.08] bg-[#111113] py-2 select-none lg:flex">
+      <div className="hidden h-full w-9 shrink-0 flex-col items-center border-l border-white/[0.06] bg-[#121212] py-2 select-none lg:flex">
         <button
           type="button"
           onClick={onToggleCollapse}
           aria-label="Expandir inspector"
           title="Expandir inspector"
-          className="flex h-6 w-6 items-center justify-center rounded-[7.5px] border border-white/[0.08] bg-[#18181b] text-[#a1a1aa] hover:border-white/[0.2] hover:text-[#f4f4f5]"
+          className="flex h-6 w-6 items-center justify-center rounded-[6px] border border-white/[0.06] bg-[#1a1a1a] text-[#a3a3a3] hover:border-white/[0.16] hover:text-[#f5f5f5]"
         >
-          <PanelRightOpen className="h-3 w-3" />
+          <PanelRightOpen className="h-3 w-3" strokeWidth={1.5} />
         </button>
-        <span className="mt-8 [writing-mode:vertical-rl] rotate-180 font-mono text-[10px] tracking-[0.12em] text-[#71717a] uppercase">
+        <span className="mt-8 [writing-mode:vertical-rl] rotate-180 font-mono text-[10px] tracking-[0.12em] text-[#737373] uppercase">
           Inspector
         </span>
       </div>
@@ -290,9 +293,9 @@ export const InspectorPanel = React.memo(function InspectorPanel({
     MODE_TABS.find((t) => t.id === activeMode)?.label ?? "Revelado";
 
   return (
-    <aside className="flex h-full w-full shrink-0 flex-col overflow-x-hidden border-t border-white/[0.08] bg-[#111113] select-none lg:w-[312px] lg:border-l lg:border-t-0">
+    <aside className="flex h-full w-full shrink-0 flex-col overflow-x-hidden border-t border-white/[0.06] bg-[#121212] select-none lg:w-[312px] lg:border-l lg:border-t-0">
       {/* Layer Context Header */}
-      <div className="flex h-9 shrink-0 items-center justify-between border-b border-white/[0.08] bg-[#18181b] px-3">
+      <div className="flex h-9 shrink-0 items-center justify-between border-b border-white/[0.06] bg-[#1a1a1a] px-3">
         <div className="flex items-center gap-1.5">
           <SlidersHorizontal className="h-3 w-3 text-[#fc5f2b]" />
           <h2 className="text-[11.5px] font-medium tracking-[0.01em] text-[#f4f4f5]">
@@ -341,7 +344,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
       <div
         role="tablist"
         aria-label="Modos del inspector"
-        className="grid shrink-0 grid-cols-4 border-b border-white/[0.08] bg-[#141417]"
+        className="grid shrink-0 grid-cols-4 border-b border-white/[0.06] bg-[#141414]"
       >
         {MODE_TABS.map((tab) => {
           const Icon = tab.icon;
@@ -358,12 +361,15 @@ export const InspectorPanel = React.memo(function InspectorPanel({
               onClick={() => onModeChange(tab.id)}
               className={`relative flex flex-col items-center justify-center gap-0.5 py-2 transition-colors ${
                 active
-                  ? "bg-[#18181b]/70 text-[#f4f4f5]"
+                  ? "bg-[#1a1a1a]/70 text-[#f4f4f5]"
                   : "text-[#71717a] hover:bg-white/[0.03] hover:text-[#d4d4d8]"
               }`}
             >
               <div className="relative flex items-center justify-center">
-                <Icon className={`h-3.5 w-3.5 ${active ? "text-[#fc5f2b]" : ""}`} />
+                <Icon
+                  className={`h-3.5 w-3.5 ${active ? "text-[#fc5f2b]" : ""}`}
+                  strokeWidth={1.5}
+                />
                 {dirty && (
                   <span
                     className={`absolute -right-1.5 -top-0.5 h-1.5 w-1.5 rounded-full ${
@@ -407,72 +413,102 @@ export const InspectorPanel = React.memo(function InspectorPanel({
               onDeletePreset={onDeletePreset}
             />
 
-            {/* Subgroup 1: Balance */}
-            <section className="border-b border-white/[0.08] px-3 py-2.5">
-              <div className="mb-2 flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-mono text-[10px] font-normal tracking-[0.08em] text-[#a1a1aa] uppercase">
+            {/* Subgroup 1: Balance (collapsible accordion, closed by default) */}
+            <section className="border-b border-white/[0.06]">
+              <div className="flex h-8 items-center justify-between px-3 hover:bg-white/[0.02]">
+                <button
+                  type="button"
+                  id="toggle-section-balance"
+                  aria-expanded={balanceOpen}
+                  onClick={() => setBalanceOpen((o) => !o)}
+                  className="flex flex-1 items-center gap-1.5 text-left"
+                >
+                  <ChevronRight
+                    className={`h-3 w-3 text-[#737373] transition-transform duration-200 ${
+                      balanceOpen ? "rotate-90" : ""
+                    }`}
+                    strokeWidth={1.5}
+                  />
+                  <span className="font-mono text-[10px] font-normal tracking-[0.08em] text-[#a3a3a3] uppercase">
                     Balance
                   </span>
                   {balanceDirty && (
                     <span className="h-1 w-1 rounded-full bg-[#fc5f2b]" />
                   )}
-                </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    id="btn-wb-neutral"
-                    onClick={() => onUpdateDevelop({ temperature: 0, tint: 0 })}
-                    title="Equilibrio de blancos neutro (Temperatura y Matiz a 0)"
-                    aria-label="Equilibrio de blancos neutro"
-                    className={`flex h-5 w-5 items-center justify-center rounded-[5px] border transition-colors ${
-                      balanceDirty
-                        ? "border-white/[0.12] bg-[#18181b] text-[#e4e4e7] hover:border-[#fc5f2b]/60 hover:text-[#fc5f2b]"
-                        : "border-transparent text-[#52525b] hover:bg-white/[0.06] hover:text-[#a1a1aa]"
-                    }`}
-                  >
-                    <Pipette className="h-2.5 w-2.5" />
-                  </button>
-                </div>
+                </button>
+                <button
+                  type="button"
+                  id="btn-wb-neutral"
+                  onClick={() => onUpdateDevelop({ temperature: 0, tint: 0 })}
+                  title="Equilibrio de blancos neutro (Temperatura y Matiz a 0)"
+                  aria-label="Equilibrio de blancos neutro"
+                  className={`flex h-5 w-5 items-center justify-center rounded-[5px] border transition-colors ${
+                    balanceDirty
+                      ? "border-white/[0.1] bg-[#1a1a1a] text-[#e5e5e5] hover:border-white/[0.2]"
+                      : "border-transparent text-[#525252] hover:bg-white/[0.05] hover:text-[#a3a3a3]"
+                  }`}
+                >
+                  <Pipette className="h-2.5 w-2.5" strokeWidth={1.5} />
+                </button>
               </div>
 
-              <div className="space-y-2">
-                <PrecisionSlider
-                  id="dev-temperature"
-                  label="Temperatura"
-                  value={develop.temperature}
-                  min={-100}
-                  max={100}
-                  bipolar
-                  signed
-                  trackGradient={GRADIENT_TEMP}
-                  onChange={(v) => onUpdateDevelop({ temperature: v })}
-                />
-                <PrecisionSlider
-                  id="dev-tint"
-                  label="Matiz"
-                  value={develop.tint ?? 0}
-                  min={-100}
-                  max={100}
-                  bipolar
-                  signed
-                  trackGradient={GRADIENT_TINT}
-                  onChange={(v) => onUpdateDevelop({ tint: v })}
-                />
+              <div
+                className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+                  balanceOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+                }`}
+              >
+                <div className="overflow-hidden">
+                  <div className="space-y-2 px-3 pb-3 pt-1">
+                    <PrecisionSlider
+                      id="dev-temperature"
+                      label="Temperatura"
+                      value={develop.temperature}
+                      min={-100}
+                      max={100}
+                      bipolar
+                      signed
+                      trackGradient={GRADIENT_TEMP}
+                      onChange={(v) => onUpdateDevelop({ temperature: v })}
+                    />
+                    <PrecisionSlider
+                      id="dev-tint"
+                      label="Matiz"
+                      value={develop.tint ?? 0}
+                      min={-100}
+                      max={100}
+                      bipolar
+                      signed
+                      trackGradient={GRADIENT_TINT}
+                      onChange={(v) => onUpdateDevelop({ tint: v })}
+                    />
+                  </div>
+                </div>
               </div>
             </section>
 
-            {/* Subgroup 2: Tono */}
-            <section className="border-b border-white/[0.08] px-3 py-2.5">
-              <div className="mb-2 flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-mono text-[10px] font-normal tracking-[0.08em] text-[#a1a1aa] uppercase">
-                    Tono
+            {/* Subgroup 2: Luz / Tono (open by default) */}
+            <section className="border-b border-white/[0.06]">
+              <div className="flex h-8 items-center justify-between px-3 hover:bg-white/[0.02]">
+                <button
+                  type="button"
+                  id="toggle-section-tone"
+                  aria-expanded={toneOpen}
+                  onClick={() => setToneOpen((o) => !o)}
+                  className="flex flex-1 items-center gap-1.5 text-left"
+                >
+                  <ChevronRight
+                    className={`h-3 w-3 text-[#737373] transition-transform duration-200 ${
+                      toneOpen ? "rotate-90" : ""
+                    }`}
+                    strokeWidth={1.5}
+                  />
+                  <span className="font-mono text-[10px] font-normal tracking-[0.08em] text-[#e5e5e5] uppercase">
+                    Luz · Tono
                   </span>
                   {toneDirty && (
                     <span className="h-1 w-1 rounded-full bg-[#fc5f2b]" />
                   )}
-                </div>
+                </button>
                 {toneDirty && (
                   <button
                     type="button"
@@ -486,92 +522,112 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                         blacks: 0,
                       })
                     }
-                    title="Restablecer Tono"
-                    className="flex h-5 w-5 items-center justify-center rounded-[5px] text-[#71717a] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
+                    title="Restablecer Luz y Tono"
+                    className="flex h-5 w-5 items-center justify-center rounded-[5px] text-[#737373] hover:bg-white/[0.05] hover:text-[#f5f5f5]"
                   >
-                    <RotateCcw className="h-2.5 w-2.5" />
+                    <RotateCcw className="h-2.5 w-2.5" strokeWidth={1.5} />
                   </button>
                 )}
               </div>
 
-              <div className="space-y-2">
-                <PrecisionSlider
-                  id="dev-exposure"
-                  label="Exposición"
-                  value={develop.exposure}
-                  min={-2}
-                  max={2}
-                  step={0.05}
-                  decimals={2}
-                  suffix=" EV"
-                  bipolar
-                  signed
-                  onChange={(v) => onUpdateDevelop({ exposure: v })}
-                />
-                <PrecisionSlider
-                  id="dev-contrast"
-                  label="Contraste"
-                  value={develop.contrast}
-                  min={-100}
-                  max={100}
-                  bipolar
-                  signed
-                  onChange={(v) => onUpdateDevelop({ contrast: v })}
-                />
-                <PrecisionSlider
-                  id="dev-highlights"
-                  label="Altas luces"
-                  value={develop.highlights}
-                  min={-100}
-                  max={100}
-                  bipolar
-                  signed
-                  onChange={(v) => onUpdateDevelop({ highlights: v })}
-                />
-                <PrecisionSlider
-                  id="dev-shadows"
-                  label="Sombras"
-                  value={develop.shadows}
-                  min={-100}
-                  max={100}
-                  bipolar
-                  signed
-                  onChange={(v) => onUpdateDevelop({ shadows: v })}
-                />
-                <PrecisionSlider
-                  id="dev-whites"
-                  label="Blancos"
-                  value={develop.whites ?? 0}
-                  min={-100}
-                  max={100}
-                  bipolar
-                  signed
-                  onChange={(v) => onUpdateDevelop({ whites: v })}
-                />
-                <PrecisionSlider
-                  id="dev-blacks"
-                  label="Negros"
-                  value={develop.blacks ?? 0}
-                  min={-100}
-                  max={100}
-                  bipolar
-                  signed
-                  onChange={(v) => onUpdateDevelop({ blacks: v })}
-                />
+              <div
+                className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+                  toneOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+                }`}
+              >
+                <div className="overflow-hidden">
+                  <div className="space-y-2 px-3 pb-3 pt-1">
+                    <PrecisionSlider
+                      id="dev-exposure"
+                      label="Exposición"
+                      value={develop.exposure}
+                      min={-2}
+                      max={2}
+                      step={0.05}
+                      decimals={2}
+                      suffix=" EV"
+                      bipolar
+                      signed
+                      onChange={(v) => onUpdateDevelop({ exposure: v })}
+                    />
+                    <PrecisionSlider
+                      id="dev-contrast"
+                      label="Contraste"
+                      value={develop.contrast}
+                      min={-100}
+                      max={100}
+                      bipolar
+                      signed
+                      onChange={(v) => onUpdateDevelop({ contrast: v })}
+                    />
+                    <PrecisionSlider
+                      id="dev-highlights"
+                      label="Altas luces"
+                      value={develop.highlights}
+                      min={-100}
+                      max={100}
+                      bipolar
+                      signed
+                      onChange={(v) => onUpdateDevelop({ highlights: v })}
+                    />
+                    <PrecisionSlider
+                      id="dev-shadows"
+                      label="Sombras"
+                      value={develop.shadows}
+                      min={-100}
+                      max={100}
+                      bipolar
+                      signed
+                      onChange={(v) => onUpdateDevelop({ shadows: v })}
+                    />
+                    <PrecisionSlider
+                      id="dev-whites"
+                      label="Blancos"
+                      value={develop.whites ?? 0}
+                      min={-100}
+                      max={100}
+                      bipolar
+                      signed
+                      onChange={(v) => onUpdateDevelop({ whites: v })}
+                    />
+                    <PrecisionSlider
+                      id="dev-blacks"
+                      label="Negros"
+                      value={develop.blacks ?? 0}
+                      min={-100}
+                      max={100}
+                      bipolar
+                      signed
+                      onChange={(v) => onUpdateDevelop({ blacks: v })}
+                    />
+                  </div>
+                </div>
               </div>
             </section>
 
-            {/* Subgroup 3: Presencia */}
-            <section className="px-3 py-2.5">
-              <div className="mb-2 flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-mono text-[10px] font-normal tracking-[0.08em] text-[#a1a1aa] uppercase">
+            {/* Subgroup 3: Presencia (collapsible accordion, closed by default) */}
+            <section className="border-b border-white/[0.06]">
+              <div className="flex h-8 items-center justify-between px-3 hover:bg-white/[0.02]">
+                <button
+                  type="button"
+                  id="toggle-section-presence"
+                  aria-expanded={presenceOpen}
+                  onClick={() => setPresenceOpen((o) => !o)}
+                  className="flex flex-1 items-center gap-1.5 text-left"
+                >
+                  <ChevronRight
+                    className={`h-3 w-3 text-[#737373] transition-transform duration-200 ${
+                      presenceOpen ? "rotate-90" : ""
+                    }`}
+                    strokeWidth={1.5}
+                  />
+                  <span className="font-mono text-[10px] font-normal tracking-[0.08em] text-[#a3a3a3] uppercase">
                     Presencia
                   </span>
                   {presenceDirty && (
                     <span className="h-1 w-1 rounded-full bg-[#fc5f2b]" />
                   )}
-                </div>
+                </button>
                 {presenceDirty && (
                   <button
                     type="button"
@@ -580,55 +636,63 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                       onUpdateDevelop({ vibrance: 0, saturation: 0 });
                     }}
                     title="Restablecer Presencia"
-                    className="flex h-5 w-5 items-center justify-center rounded-[5px] text-[#71717a] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
+                    className="flex h-5 w-5 items-center justify-center rounded-[5px] text-[#737373] hover:bg-white/[0.05] hover:text-[#f5f5f5]"
                   >
-                    <RotateCcw className="h-2.5 w-2.5" />
+                    <RotateCcw className="h-2.5 w-2.5" strokeWidth={1.5} />
                   </button>
                 )}
               </div>
 
-              <div className="space-y-2">
-                <PrecisionSlider
-                  id="dev-texture"
-                  label="Textura"
-                  value={detail.structure}
-                  min={-100}
-                  max={100}
-                  bipolar
-                  signed
-                  onChange={(v) => onUpdateDetail({ structure: v })}
-                />
-                <PrecisionSlider
-                  id="dev-clarity"
-                  label="Claridad"
-                  value={detail.clarity}
-                  min={-100}
-                  max={100}
-                  bipolar
-                  signed
-                  onChange={(v) => onUpdateDetail({ clarity: v })}
-                />
-                <PrecisionSlider
-                  id="dev-vibrance"
-                  label="Intensidad"
-                  value={develop.vibrance ?? 0}
-                  min={-100}
-                  max={100}
-                  bipolar
-                  signed
-                  onChange={(v) => onUpdateDevelop({ vibrance: v })}
-                />
-                <PrecisionSlider
-                  id="dev-saturation"
-                  label="Saturación"
-                  value={develop.saturation}
-                  min={-100}
+              <div
+                className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+                  presenceOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+                }`}
+              >
+                <div className="overflow-hidden">
+                  <div className="space-y-2 px-3 pb-3 pt-1">
+                    <PrecisionSlider
+                      id="dev-texture"
+                      label="Textura"
+                      value={detail.structure}
+                      min={-100}
+                      max={100}
+                      bipolar
+                      signed
+                      onChange={(v) => onUpdateDetail({ structure: v })}
+                    />
+                    <PrecisionSlider
+                      id="dev-clarity"
+                      label="Claridad"
+                      value={detail.clarity}
+                      min={-100}
+                      max={100}
+                      bipolar
+                      signed
+                      onChange={(v) => onUpdateDetail({ clarity: v })}
+                    />
+                    <PrecisionSlider
+                      id="dev-vibrance"
+                      label="Intensidad"
+                      value={develop.vibrance ?? 0}
+                      min={-100}
+                      max={100}
+                      bipolar
+                      signed
+                      onChange={(v) => onUpdateDevelop({ vibrance: v })}
+                    />
+                    <PrecisionSlider
+                      id="dev-saturation"
+                      label="Saturación"
+                      value={develop.saturation}
+                      min={-100}
                   max={100}
                   bipolar
                   signed
                   trackGradient={GRADIENT_SAT}
                   onChange={(v) => onUpdateDevelop({ saturation: v })}
                 />
+                  </div>
+                </div>
               </div>
             </section>
           </div>
@@ -640,7 +704,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
         {activeMode === "masks" && (
           <div>
             {/* Compact AI segmentation provider switcher */}
-            <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] bg-[#141417] px-3 py-2">
+            <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] bg-[#141414] px-3 py-2">
               <div className="min-w-0">
                 <p className="text-[11px] font-medium text-[#e4e4e7]">Motor de máscaras</p>
                 <p className="truncate font-mono text-[10px] tracking-[-0.006em] text-[#71717a]">
@@ -655,7 +719,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                 className={`shrink-0 rounded-[7.5px] border px-2 py-0.5 font-mono text-[10px] uppercase transition-colors ${
                   aiMode === "mediapipe"
                     ? "border-[#fc5f2b]/55 bg-[#fc5f2b]/14 text-[#fc5f2b]"
-                    : "border-white/[0.08] bg-[#111113] text-[#a1a1aa] hover:text-[#f4f4f5]"
+                    : "border-white/[0.06] bg-[#121212] text-[#a1a1aa] hover:text-[#f4f4f5]"
                 }`}
               >
                 {aiMode === "mediapipe" ? "MediaPipe" : "Local"}
@@ -696,8 +760,8 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                 })();
 
                 return (
-                  <div key={zone} className="bg-[#111113]">
-                    <div className="flex h-9 items-center gap-1.5 px-3 hover:bg-[#18181b]/70">
+                  <div key={zone} className="bg-[#121212]">
+                    <div className="flex h-9 items-center gap-1.5 px-3 hover:bg-[#1a1a1a]/70">
                       <button
                         type="button"
                         onClick={() => setExpandedZone(isExpanded ? null : zone)}
@@ -740,7 +804,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                     </div>
 
                     {isExpanded && (
-                      <div className="space-y-2.5 border-t border-white/[0.06] bg-[#111113] px-3 py-2.5">
+                      <div className="space-y-2.5 border-t border-white/[0.06] bg-[#121212] px-3 py-2.5">
                         {zone === "skin" && (
                           <>
                             <div className="space-y-1.5">
@@ -889,7 +953,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                                 id="btn-split-skin-layers"
                                 onClick={onSplitSkinLayers}
                                 title="Crea 3 capas separadas en el stack: Limpieza, Suavidad (HF/LF) y Matizador"
-                                className="flex w-full items-center justify-center gap-1.5 rounded-[7.5px] border border-white/[0.08] bg-[#18181b] py-1.5 text-[11px] font-normal text-[#e4e4e7] transition-colors hover:border-[#fc5f2b]/55 hover:text-[#fc5f2b]"
+                                className="flex w-full items-center justify-center gap-1.5 rounded-[7.5px] border border-white/[0.06] bg-[#1a1a1a] py-1.5 text-[11px] font-normal text-[#e4e4e7] transition-colors hover:border-[#fc5f2b]/55 hover:text-[#fc5f2b]"
                               >
                                 <Layers className="h-3 w-3 text-[#fc5f2b]" />
                                 <span>Separar en 3 capas</span>
@@ -1016,7 +1080,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                             type="button"
                             disabled={isBusy}
                             onClick={() => onRunAutoSegment(zone)}
-                            className="flex flex-1 items-center justify-center gap-1 rounded-[7.5px] border border-white/[0.08] bg-[#18181b] px-2 py-1 text-[11px] font-normal text-[#e4e4e7] transition-colors hover:border-[#fc5f2b]/55 hover:text-[#fc5f2b] disabled:opacity-45"
+                            className="flex flex-1 items-center justify-center gap-1 rounded-[7.5px] border border-white/[0.06] bg-[#1a1a1a] px-2 py-1 text-[11px] font-normal text-[#e4e4e7] transition-colors hover:border-[#fc5f2b]/55 hover:text-[#fc5f2b] disabled:opacity-45"
                           >
                             {isBusy ? (
                               <Loader2 className="h-3 w-3 animate-spin text-[#fc5f2b]" />
@@ -1034,7 +1098,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                                 ? `Enfocar capa "${zoneLayer.name}"`
                                 : `Crear nueva capa de ${meta.label}`
                             }
-                            className="flex items-center justify-center gap-1 rounded-[7.5px] border border-white/[0.08] bg-[#18181b] px-2.5 py-1 text-[11px] font-normal text-[#a1a1aa] transition-colors hover:border-white/[0.2] hover:text-[#f4f4f5]"
+                            className="flex items-center justify-center gap-1 rounded-[7.5px] border border-white/[0.06] bg-[#1a1a1a] px-2.5 py-1 text-[11px] font-normal text-[#a1a1aa] transition-colors hover:border-white/[0.2] hover:text-[#f4f4f5]"
                           >
                             <Link2 className="h-2.5 w-2.5" />
                             <span>{zoneLayer ? "Capa" : "Crear"}</span>
@@ -1045,7 +1109,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                             onClick={() => onResetZone(zone)}
                             title={`Restablecer ${meta.label}`}
                             aria-label={`Restablecer ${meta.label}`}
-                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[7.5px] border border-white/[0.08] bg-[#18181b] text-[#71717a] hover:border-white/[0.2] hover:text-[#f4f4f5]"
+                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[7.5px] border border-white/[0.06] bg-[#1a1a1a] text-[#71717a] hover:border-white/[0.2] hover:text-[#f4f4f5]"
                           >
                             <RotateCcw className="h-2.5 w-2.5" />
                           </button>
@@ -1074,8 +1138,8 @@ export const InspectorPanel = React.memo(function InspectorPanel({
         {activeMode === "color" && (
           <div>
             {/* Ruedas de Color (3-Way) */}
-            <section className="border-b border-white/[0.08]">
-              <div className="flex h-8 items-center justify-between bg-[#18181b] px-3">
+            <section className="border-b border-white/[0.06]">
+              <div className="flex h-8 items-center justify-between bg-[#1a1a1a] px-3">
                 <button
                   type="button"
                   id="toggle-section-color-wheels"
@@ -1106,7 +1170,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
               </div>
 
               {colorWheelsOpen && (
-                <div className="border-t border-white/[0.08] bg-[#111113] px-3 py-2.5">
+                <div className="border-t border-white/[0.06] bg-[#121212] px-3 py-2.5">
                   <ColorWheels
                     wheels={colorWheels}
                     onChangeWheel={onUpdateColorWheel}
@@ -1118,8 +1182,8 @@ export const InspectorPanel = React.memo(function InspectorPanel({
             </section>
 
             {/* Curvas */}
-            <section className="border-b border-white/[0.08]">
-              <div className="flex h-8 items-center justify-between bg-[#18181b] px-3">
+            <section className="border-b border-white/[0.06]">
+              <div className="flex h-8 items-center justify-between bg-[#1a1a1a] px-3">
                 <button
                   type="button"
                   id="toggle-section-curves"
@@ -1150,7 +1214,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
               </div>
 
               {curvesOpen && (
-                <div className="border-t border-white/[0.08] bg-[#111113] px-3 py-2.5">
+                <div className="border-t border-white/[0.06] bg-[#121212] px-3 py-2.5">
                   <CurveEditor
                     curves={curves}
                     histogram={histogram}
@@ -1162,8 +1226,8 @@ export const InspectorPanel = React.memo(function InspectorPanel({
             </section>
 
             {/* Color Editor (HSL) */}
-            <section className="border-b border-white/[0.08]">
-              <div className="flex h-8 items-center justify-between bg-[#18181b] px-3">
+            <section className="border-b border-white/[0.06]">
+              <div className="flex h-8 items-center justify-between bg-[#1a1a1a] px-3">
                 <button
                   type="button"
                   id="toggle-section-color-editor"
@@ -1194,7 +1258,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
               </div>
 
               {colorEditorOpen && (
-                <div className="space-y-2 border-t border-white/[0.08] bg-[#111113] px-3 py-2.5">
+                <div className="space-y-2 border-t border-white/[0.06] bg-[#121212] px-3 py-2.5">
                   <button
                     type="button"
                     id="btn-skin-tone-mode"
@@ -1211,7 +1275,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                     className={`flex w-full items-center justify-between rounded-[7.5px] border px-2.5 py-1.5 text-[11px] font-normal transition-colors ${
                       colorEditor.skinToneMode
                         ? "border-[#fc5f2b]/70 bg-[#fc5f2b]/14 text-[#f4f4f5]"
-                        : "border-white/[0.08] bg-[#18181b] text-[#a1a1aa] hover:border-white/[0.2] hover:text-[#f4f4f5]"
+                        : "border-white/[0.06] bg-[#1a1a1a] text-[#a1a1aa] hover:border-white/[0.2] hover:text-[#f4f4f5]"
                     }`}
                   >
                     <span className="flex items-center gap-1.5">
@@ -1261,8 +1325,8 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                           title={range.label}
                           className={`relative flex h-6 items-center justify-center rounded-[7.5px] border transition-colors ${
                             isSelected
-                              ? "border-white/[0.65] bg-[#18181b]"
-                              : "border-white/[0.08] bg-[#18181b]/60 hover:border-white/[0.2]"
+                              ? "border-white/[0.65] bg-[#1a1a1a]"
+                              : "border-white/[0.06] bg-[#1a1a1a]/60 hover:border-white/[0.2]"
                           } ${mutedInSkin ? "opacity-30" : ""}`}
                         >
                           <span
@@ -1294,7 +1358,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                     </button>
                   </div>
 
-                  <div className="space-y-1.5 border-t border-white/[0.08] pt-2">
+                  <div className="space-y-1.5 border-t border-white/[0.06] pt-2">
                     <PrecisionSlider
                       id="hsl-hue"
                       label="Matiz"
@@ -1339,7 +1403,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
             ======================================================= */}
         {activeMode === "detail" && (
           <div>
-            <section className="border-b border-white/[0.08] px-3 py-2.5">
+            <section className="border-b border-white/[0.06] px-3 py-2.5">
               <div className="mb-2 flex items-center justify-between">
                 <p className="font-mono text-[10px] tracking-[0.08em] text-[#a1a1aa] uppercase">
                   Micro-contraste
@@ -1379,7 +1443,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
               </div>
             </section>
 
-            <section className="border-b border-white/[0.08] px-3 py-2.5">
+            <section className="border-b border-white/[0.06] px-3 py-2.5">
               <div className="mb-2 flex items-center justify-between">
                 <p className="font-mono text-[10px] tracking-[0.08em] text-[#a1a1aa] uppercase">
                   Viñeta
@@ -1483,14 +1547,14 @@ export const InspectorPanel = React.memo(function InspectorPanel({
       </div>
 
       {/* Fixed Bottom Footer: Anterior / Restaurar (synced with history & JSON sidecar) */}
-      <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-white/[0.08] bg-[#18181b] px-3 py-2">
+      <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-white/[0.06] bg-[#1a1a1a] px-3 py-2">
         <button
           type="button"
           id="btn-inspector-previous"
           disabled={!selectedLayer || !canRevertMode}
           onClick={() => onRevertMode(activeMode)}
           title={`Volver al estado previo en ${activeModeLabel}`}
-          className="studio-press flex h-7 items-center justify-center gap-1.5 rounded-[7.5px] border border-white/[0.08] bg-[#111113] text-[11.5px] font-normal tracking-[-0.005em] text-[#e4e4e7] transition-colors hover:border-white/[0.2] hover:text-white disabled:opacity-35"
+          className="studio-press flex h-7 items-center justify-center gap-1.5 rounded-[7.5px] border border-white/[0.06] bg-[#121212] text-[11.5px] font-normal tracking-[-0.005em] text-[#e4e4e7] transition-colors hover:border-white/[0.2] hover:text-white disabled:opacity-35"
         >
           <Undo2 className="h-3 w-3 text-[#a1a1aa]" />
           <span>Anterior</span>
@@ -1501,7 +1565,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
           disabled={!selectedLayer || !modeDirtyMap[activeMode]}
           onClick={() => onResetMode(activeMode)}
           title={`Restaurar todos los ajustes de ${activeModeLabel}`}
-          className="studio-press flex h-7 items-center justify-center gap-1.5 rounded-[7.5px] border border-white/[0.08] bg-[#111113] text-[11.5px] font-normal tracking-[-0.005em] text-[#e4e4e7] transition-colors hover:border-[#fc5f2b]/55 hover:text-[#fc5f2b] disabled:opacity-35"
+          className="studio-press flex h-7 items-center justify-center gap-1.5 rounded-[7.5px] border border-white/[0.06] bg-[#121212] text-[11.5px] font-normal tracking-[-0.005em] text-[#e4e4e7] transition-colors hover:border-[#fc5f2b]/55 hover:text-[#fc5f2b] disabled:opacity-35"
         >
           <RotateCcw className="h-3 w-3" />
           <span>Restaurar</span>

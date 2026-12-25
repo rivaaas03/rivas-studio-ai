@@ -89,9 +89,9 @@ export const Histogram = React.memo(function Histogram({
   }, [data]);
 
   return (
-    <div className="border-b border-white/[0.08] bg-[#111113] px-3 py-2">
+    <div className="border-b border-white/[0.06] bg-[#121212] px-3 py-2">
       <div className="mb-1 flex items-center justify-between gap-2">
-        <span className="font-mono text-[11px] font-normal tracking-[-0.006em] text-[#71717a] uppercase">
+        <span className="font-mono text-[10.5px] font-normal tracking-[0.06em] text-[#737373] uppercase tabular-nums">
           Histograma
         </span>
         <div className="flex items-center gap-1.5">
@@ -106,8 +106,8 @@ export const Histogram = React.memo(function Histogram({
                 showShadowClipping
                   ? "border-[#3b82f6]/75 bg-[#3b82f6]/20 text-[#60a5fa]"
                   : hasShadowClip
-                    ? "border-white/[0.12] bg-[#18181b] text-[#60a5fa]/85 hover:border-[#3b82f6]/50"
-                    : "border-transparent text-[#52525b] hover:bg-white/[0.06] hover:text-[#a1a1aa]"
+                    ? "border-white/[0.12] bg-[#1a1a1a] text-[#60a5fa]/85 hover:border-[#3b82f6]/50"
+                    : "border-transparent text-[#525252] hover:bg-white/[0.06] hover:text-[#a3a3a3]"
               }`}
             >
               <svg viewBox="0 0 10 10" className="h-2.5 w-2.5 fill-current">
@@ -115,7 +115,7 @@ export const Histogram = React.memo(function Histogram({
               </svg>
             </button>
           )}
-          <span className="font-mono text-[10.5px] font-normal tracking-[-0.006em] tabular-nums text-[#71717a]">
+          <span className="font-mono text-[10px] font-normal tracking-[-0.006em] tabular-nums text-[#737373]">
             RGB
           </span>
           {onToggleHighlightClipping && (
@@ -129,7 +129,7 @@ export const Histogram = React.memo(function Histogram({
                 showHighlightClipping
                   ? "border-[#ef4444]/75 bg-[#ef4444]/20 text-[#f87171]"
                   : hasHighlightClip
-                    ? "border-white/[0.12] bg-[#18181b] text-[#f87171]/85 hover:border-[#ef4444]/50"
+                    ? "border-white/[0.12] bg-[#1a1a1a] text-[#f87171]/85 hover:border-[#ef4444]/50"
                     : "border-transparent text-[#52525b] hover:bg-white/[0.06] hover:text-[#a1a1aa]"
               }`}
             >

@@ -113,7 +113,7 @@ export function PrecisionSlider({
             }}
             title={`Doble clic para restablecer (${defaultValue})`}
             className={`cursor-default font-mono text-[11px] font-normal leading-none tracking-[-0.006em] tabular-nums ${
-              isModified ? "text-[#fc5f2b]" : "text-[#71717a]"
+              isModified ? "text-[#f0f0f0]" : "text-[#737373]"
             }`}
           >
             {formatted}
@@ -121,32 +121,32 @@ export function PrecisionSlider({
         </div>
       </div>
 
-      <div className="relative flex h-3.5 items-center">
-        {/* Track background */}
+      <div className="relative flex h-4 items-center">
+        {/* Track background (hairline 2px neutral gray) */}
         <div
           className="pointer-events-none absolute inset-x-0 h-[2px] rounded-full"
           style={{
-            background: trackGradient ?? "#27272a",
+            background: trackGradient ?? "rgba(255,255,255,0.12)",
           }}
         />
         {/* Subtle endpoint ticks */}
         <div className="pointer-events-none absolute left-0 h-1.5 w-[1px] bg-white/[0.12]" />
         <div className="pointer-events-none absolute right-0 h-1.5 w-[1px] bg-white/[0.12]" />
-        {/* Active range segment anchored from zero */}
+        {/* Active range segment anchored from zero (restrained neutral bone-white) */}
         {!trackGradient && (
           <div
             className="pointer-events-none absolute h-[2px] rounded-full transition-colors"
             style={{
               left: `${fillLeft}%`,
               width: `${fillWidth}%`,
-              backgroundColor: isModified ? "#fc5f2b" : "#52525b",
+              backgroundColor: isModified ? "#d4d4d4" : "#525252",
             }}
           />
         )}
         {/* Bipolar center tick */}
         {bipolar && (
           <div
-            className="pointer-events-none absolute h-2.5 w-[1px] bg-white/[0.28]"
+            className="pointer-events-none absolute h-2.5 w-[1px] bg-white/[0.38]"
             style={{ left: `${zeroPct}%` }}
           />
         )}

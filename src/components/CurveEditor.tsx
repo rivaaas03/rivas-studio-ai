@@ -298,7 +298,7 @@ export function CurveEditor({
       </div>
 
       {/* Interactive Spline Graph */}
-      <div className="relative overflow-hidden rounded-[7.5px] border border-white/[0.08] bg-[#111113]">
+      <div className="relative overflow-hidden rounded-[7.5px] border border-white/[0.06] bg-[#121212]">
         <svg
           ref={svgRef}
           viewBox={`0 0 ${VIEW} ${VIEW}`}
@@ -373,7 +373,7 @@ export function CurveEditor({
                 cx={cx}
                 cy={cy}
                 r={isSel ? 4.6 : 3.6}
-                fill={isSel ? activeMeta.stroke : "#111113"}
+                fill={isSel ? activeMeta.stroke : "#121212"}
                 stroke={activeMeta.stroke}
                 strokeWidth={1.5}
                 onDoubleClick={(e) => {

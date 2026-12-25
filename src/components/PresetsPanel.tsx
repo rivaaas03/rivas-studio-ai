@@ -35,10 +35,10 @@ export const PresetsPanel = React.memo(function PresetsPanel({
 
   return (
     <section
-      className="border-b border-white/[0.08]"
+      className="border-b border-white/[0.06]"
       onMouseLeave={() => onHoverPreset?.(null)}
     >
-      <div className="flex h-8 items-center justify-between bg-[#18181b] px-2.5">
+      <div className="flex h-8 items-center justify-between bg-[#1a1a1a] px-2.5">
         <button
           type="button"
           id="toggle-section-presets"
@@ -74,7 +74,7 @@ export const PresetsPanel = React.memo(function PresetsPanel({
       </div>
 
       {open && (
-        <div className="space-y-1.5 border-t border-white/[0.08] bg-[#111113] px-2.5 py-2">
+        <div className="space-y-1.5 border-t border-white/[0.06] bg-[#121212] px-2.5 py-2">
           {saving && (
             <div className="flex items-center gap-1 pb-1">
               <input
@@ -91,7 +91,7 @@ export const PresetsPanel = React.memo(function PresetsPanel({
                     setDraftName("");
                   }
                 }}
-                className="h-7 flex-1 rounded-[7.5px] border border-[#fc5f2b]/60 bg-[#18181b] px-2 text-[11.5px] text-[#f4f4f5] outline-none placeholder:text-[#71717a]"
+                className="h-7 flex-1 rounded-[7.5px] border border-[#fc5f2b]/60 bg-[#1a1a1a] px-2 text-[11.5px] text-[#f4f4f5] outline-none placeholder:text-[#71717a]"
               />
               <button
                 type="button"
@@ -117,8 +117,8 @@ export const PresetsPanel = React.memo(function PresetsPanel({
                   onMouseLeave={() => onHoverPreset?.(null)}
                   className={`group flex items-center justify-between gap-2 px-1.5 py-1.5 transition-colors ${
                     active
-                      ? "bg-[#18181b] text-[#f4f4f5]"
-                      : "text-[#a1a1aa] hover:bg-[#18181b]/70 hover:text-[#f4f4f5]"
+                      ? "bg-[#1a1a1a] text-[#f4f4f5]"
+                      : "text-[#a1a1aa] hover:bg-[#1a1a1a]/70 hover:text-[#f4f4f5]"
                   }`}
                 >
                   <button
