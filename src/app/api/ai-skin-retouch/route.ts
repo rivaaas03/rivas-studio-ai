@@ -16,9 +16,15 @@ interface FalImageOutput {
 interface FalRetouchResponse {
   images?: FalImageOutput[];
   image?: FalImageOutput;
+  request_id?: string;
+  status_url?: string;
+  response_url?: string;
+  status?: string;
   detail?: string;
   error?: string;
 }
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function isValidImageInput(value: string): boolean {
   const trimmed = value.trim();
@@ -26,6 +32,16 @@ function isValidImageInput(value: string): boolean {
     /^data:image\/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed) ||
     /^https:\/\/.+/i.test(trimmed)
   );
+}
+
+function mapFalError(status: number, data: FalRetouchResponse): string {
+  if (status === 401 || status === 403) {
+    return "La clave FAL_KEY no es válida o no tiene permisos.";
+  }
+  if (status === 429) {
+    return "Se alcanzó el límite de cuota de fal.ai. Intenta de nuevo en unos momentos.";
+  }
+  return data.detail || data.error || `Error de fal.ai (${status}).`;
 }
 
 async function ensureDataUrl(urlOrDataUri: string, fallbackMime = "image/jpeg"): Promise<string> {
@@ -40,6 +56,15 @@ async function ensureDataUrl(urlOrDataUri: string, fallbackMime = "image/jpeg"):
   const arrayBuf = await imgRes.arrayBuffer();
   const base64 = Buffer.from(arrayBuf).toString("base64");
   return `data:${contentType};base64,${base64}`;
+}
+
+async function parseJsonSafe(res: Response): Promise<FalRetouchResponse> {
+  const raw = await res.text();
+  try {
+    return JSON.parse(raw) as FalRetouchResponse;
+  } catch {
+    return {};
+  }
 }
 
 export async function POST(req: Request) {
@@ -84,58 +109,96 @@ export async function POST(req: Request) {
 
   const model =
     process.env.FAL_SKIN_RETOUCH_MODEL?.trim() || "fal-ai/image-editing/retouch";
-  const endpoint = `https://fal.run/${model}`;
+  const queueEndpoint = `https://queue.fal.run/${model}`;
+  const authHeaders = {
+    "Content-Type": "application/json",
+    Authorization: `Key ${falKey}`,
+  };
 
   try {
-    const falRes = await fetch(endpoint, {
+    // 1. Submit job to official fal.ai Queue endpoint (https://queue.fal.run/fal-ai/image-editing/retouch)
+    const submitRes = await fetch(queueEndpoint, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Key ${falKey}`,
-      },
+      headers: authHeaders,
       body: JSON.stringify({
         image_url: rawInput,
         guidance_scale: 3.5,
         num_inference_steps: 28,
         lora_scale: loraScale,
         enable_safety_checker: true,
-        sync_mode: true,
       }),
     });
 
-    const rawText = await falRes.text();
-    let data: FalRetouchResponse = {};
-    try {
-      data = JSON.parse(rawText) as FalRetouchResponse;
-    } catch {
-      data = {};
-    }
-
-    if (!falRes.ok) {
-      if (falRes.status === 401 || falRes.status === 403) {
-        return NextResponse.json(
-          { error: "La clave FAL_KEY no es válida o no tiene permisos." },
-          { status: falRes.status }
-        );
-      }
-      if (falRes.status === 429) {
-        return NextResponse.json(
-          { error: "Se alcanzó el límite de cuota de fal.ai. Intenta de nuevo en unos momentos." },
-          { status: 429 }
-        );
-      }
+    const submitData = await parseJsonSafe(submitRes);
+    if (!submitRes.ok) {
       return NextResponse.json(
-        {
-          error:
-            data.detail ||
-            data.error ||
-            `Error de fal.ai (${falRes.status}).`,
-        },
-        { status: falRes.status >= 400 ? falRes.status : 502 }
+        { error: mapFalError(submitRes.status, submitData) },
+        { status: submitRes.status >= 400 ? submitRes.status : 502 }
       );
     }
 
-    const outImg = data.images?.[0] ?? data.image;
+    let resultData = submitData;
+    const requestId = submitData.request_id;
+
+    // 2. If queued, poll status_url until COMPLETED (up to ~48s within Vercel maxDuration=60)
+    if (!resultData.images?.[0]?.url && !resultData.image?.url && requestId) {
+      const statusUrl =
+        submitData.status_url ||
+        `https://queue.fal.run/${model}/requests/${encodeURIComponent(requestId)}/status`;
+      const responseUrl =
+        submitData.response_url ||
+        `https://queue.fal.run/${model}/requests/${encodeURIComponent(requestId)}`;
+
+      const deadline = Date.now() + 48_000;
+      let completed = false;
+
+      while (Date.now() < deadline) {
+        await sleep(1200);
+        const statusRes = await fetch(statusUrl, {
+          method: "GET",
+          headers: { Authorization: `Key ${falKey}` },
+        });
+        const statusData = await parseJsonSafe(statusRes);
+        if (!statusRes.ok) {
+          return NextResponse.json(
+            { error: mapFalError(statusRes.status, statusData) },
+            { status: statusRes.status >= 400 ? statusRes.status : 502 }
+          );
+        }
+
+        if (statusData.status === "COMPLETED") {
+          completed = true;
+          break;
+        }
+        if (statusData.status === "FAILED") {
+          return NextResponse.json(
+            { error: statusData.error || "El trabajo de retoque en fal.ai falló." },
+            { status: 502 }
+          );
+        }
+      }
+
+      if (!completed) {
+        return NextResponse.json(
+          { error: "fal.ai tardó demasiado en responder. Intenta de nuevo." },
+          { status: 504 }
+        );
+      }
+
+      const finalRes = await fetch(responseUrl, {
+        method: "GET",
+        headers: { Authorization: `Key ${falKey}` },
+      });
+      resultData = await parseJsonSafe(finalRes);
+      if (!finalRes.ok) {
+        return NextResponse.json(
+          { error: mapFalError(finalRes.status, resultData) },
+          { status: finalRes.status >= 400 ? finalRes.status : 502 }
+        );
+      }
+    }
+
+    const outImg = resultData.images?.[0] ?? resultData.image;
     if (!outImg?.url) {
       return NextResponse.json(
         { error: "fal.ai no devolvió una imagen retocada." },
@@ -153,6 +216,7 @@ export async function POST(req: Request) {
       model,
       provider: "fal.ai",
       intensity,
+      requestId,
     });
   } catch (err) {
     console.error("[ai-skin-retouch] Error:", err);
