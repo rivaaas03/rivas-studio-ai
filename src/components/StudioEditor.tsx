@@ -18,6 +18,7 @@ import {
   ExportFormat,
   HistogramData,
   InspectorMode,
+  LayerMask,
   LayerType,
   PhotoAsset,
   SkinRetouchStage,
@@ -45,7 +46,7 @@ import {
   createDefaultLayer,
 } from "@/engine/defaults";
 import { createDefaultCurves } from "@/engine/curveUtils";
-import { applyBrushDabToMask, fillMask, invertMask } from "@/engine/maskUtils";
+import { fillMask, hasPaintedMaskPixels, invertMask } from "@/engine/maskUtils";
 import {
   clearSurgicalSkinMaskCache,
   generateSurgicalSkinMasks,
@@ -150,6 +151,8 @@ export function StudioEditor() {
   const [genFillError, setGenFillError] = useState<string | null>(null);
   const [genFillDismissed, setGenFillDismissed] = useState(false);
   const [genFillForceOpen, setGenFillForceOpen] = useState(false);
+  const [hasPaintedMask, setHasPaintedMask] = useState(false);
+  const [genFillMask, setGenFillMask] = useState<LayerMask | null>(null);
   const segmentingZoneRef = useRef<ZoneId | null>(null);
   const [skinRetouchStage, setSkinRetouchStage] = useState<SkinRetouchStage>("idle");
   const skinRetouchTimerRef = useRef<number | null>(null);
@@ -550,6 +553,10 @@ export function StudioEditor() {
     isInteractingRef.current = false;
     liveDraftPhotoRef.current = null;
     setPreviewPreset(null);
+    setGenFillMask(null);
+    setGenFillForceOpen(false);
+    setGenFillError(null);
+    setHasPaintedMask(false);
     setProject((prev) => (prev ? { ...prev, activePhotoId: photoId } : prev));
   }, []);
 
@@ -646,6 +653,7 @@ export function StudioEditor() {
   // Layer Stack operations
   const handleSelectLayer = useCallback(
     (layerId: string) => {
+      setGenFillMask(null);
       updateActivePhoto((p) => ({ ...p, selectedLayerId: layerId }));
     },
     [updateActivePhoto]
@@ -795,26 +803,51 @@ export function StudioEditor() {
     handleToggleMaskOverlay(selectedLayer.id);
   }, [handleToggleMaskOverlay, selectedLayer]);
 
-  const handleBrushStroke = useCallback(
-    async (normX: number, normY: number) => {
-      if (!activePhoto || !selectedLayer) return;
+  const usingDedicatedGenFillMask = Boolean(genFillForceOpen && genFillMask);
+
+  const handleMaskCommit = useCallback(
+    (updatedMask: LayerMask, painted: boolean) => {
+      if (!activePhoto) return;
+      setHasPaintedMask(painted);
+      if (painted) {
+        setGenFillDismissed(false);
+        setGenFillError(null);
+      }
+      if (usingDedicatedGenFillMask) {
+        setGenFillMask({
+          ...updatedMask,
+          enabled: true,
+          overlayVisible: true,
+        });
+        return;
+      }
+      if (!selectedLayer) return;
       pushMaskUndoSnapshot(selectedLayer.id, selectedLayer.mask.dataUrl);
-      const aspect = (activePhoto.width || 3) / Math.max(1, activePhoto.height || 4);
-      const updatedMask = await applyBrushDabToMask(
-        selectedLayer.mask,
-        normX,
-        normY,
-        brush,
-        aspect
-      );
-      setGenFillDismissed(false);
       handleUpdateLayer(selectedLayer.id, (l) => ({
         ...l,
-        mask: { ...updatedMask, overlayVisible: l.mask.overlayVisible },
+        mask: {
+          ...updatedMask,
+          enabled: true,
+          overlayVisible: true,
+        },
       }));
     },
-    [activePhoto, brush, handleUpdateLayer, pushMaskUndoSnapshot, selectedLayer]
+    [
+      activePhoto,
+      handleUpdateLayer,
+      pushMaskUndoSnapshot,
+      selectedLayer,
+      usingDedicatedGenFillMask,
+    ]
   );
+
+  const handleBrushModeChange = useCallback((mode: "paint" | "erase") => {
+    setBrush((b) => ({ ...b, mode }));
+  }, []);
+
+  const handleBrushSizeChange = useCallback((size: number) => {
+    setBrush((b) => ({ ...b, size: Math.min(0.24, Math.max(0.02, size)) }));
+  }, []);
 
   const handleMaskAction = useCallback(
     async (layerId: string, action: "invert" | "fill-white" | "fill-black") => {
@@ -824,15 +857,48 @@ export function StudioEditor() {
       let nextMask = layer.mask;
       if (action === "invert") {
         nextMask = await invertMask(layer.mask);
+        if (layerId === selectedLayer?.id) {
+          setHasPaintedMask(await hasPaintedMaskPixels(nextMask.dataUrl));
+        }
       } else if (action === "fill-white") {
         nextMask = fillMask(layer.mask, "white");
+        if (layerId === selectedLayer?.id) {
+          setHasPaintedMask(true);
+        }
       } else {
         nextMask = fillMask(layer.mask, "black");
+        if (layerId === selectedLayer?.id) {
+          setHasPaintedMask(false);
+        }
       }
-      handleUpdateLayer(layerId, (l) => ({ ...l, mask: nextMask }));
+      handleUpdateLayer(layerId, (l) => ({
+        ...l,
+        mask: {
+          ...nextMask,
+          overlayVisible: action === "fill-black" ? l.mask.overlayVisible : true,
+        },
+      }));
     },
-    [activePhoto, handleUpdateLayer, pushMaskUndoSnapshot]
+    [activePhoto, handleUpdateLayer, pushMaskUndoSnapshot, selectedLayer?.id]
   );
+
+  const handleClearActiveMask = useCallback(() => {
+    if (usingDedicatedGenFillMask) {
+      setGenFillMask((prev) =>
+        prev
+          ? {
+              ...prev,
+              dataUrl: "",
+              revision: prev.revision + 1,
+            }
+          : prev
+      );
+      setHasPaintedMask(false);
+      return;
+    }
+    if (!selectedLayer) return;
+    void handleMaskAction(selectedLayer.id, "fill-black");
+  }, [handleMaskAction, selectedLayer, usingDedicatedGenFillMask]);
 
   const handleUndoMask = useCallback(() => {
     if (!selectedLayer) return;
@@ -2001,14 +2067,51 @@ export function StudioEditor() {
   const handleCloseGenFill = useCallback(() => {
     setGenFillError(null);
     setGenFillForceOpen(false);
+    setGenFillMask(null);
     setGenFillDismissed(true);
   }, []);
 
   const handleOpenGenerativeFill = useCallback(() => {
     if (!activePhoto) return;
-    if (!selectedLayer && activePhoto.layers[0]) {
-      const firstId = activePhoto.layers[0].id;
-      updateActivePhoto((p) => ({ ...p, selectedLayerId: firstId }), false);
+    const target = selectedLayer ?? activePhoto.layers[0] ?? null;
+    if (target) {
+      if (!selectedLayer) {
+        updateActivePhoto((p) => ({ ...p, selectedLayerId: target.id }), false);
+      }
+      // If active layer uses a global full mask (e.g. Revelado Base), paint on a clean
+      // dedicated high-res Relleno IA mask so we never turn the whole photo coral or break global edits.
+      if (target.mask.source === "full" || target.type === "color") {
+        const aspect = (activePhoto.width || 3) / Math.max(1, activePhoto.height || 4);
+        const w = aspect >= 1 ? 512 : Math.max(256, Math.round(512 * aspect));
+        const h = aspect >= 1 ? Math.max(256, Math.round(512 / aspect)) : 512;
+        setGenFillMask({
+          enabled: true,
+          overlayVisible: true,
+          dataUrl: "",
+          width: w,
+          height: h,
+          feather: 12,
+          expand: 0,
+          source: "brush",
+          revision: 1,
+        });
+        setHasPaintedMask(false);
+      } else {
+        setGenFillMask(null);
+        if (target.mask.dataUrl && !target.mask.overlayVisible) {
+          updateActivePhoto(
+            (p) => ({
+              ...p,
+              layers: p.layers.map((l) =>
+                l.id === target.id
+                  ? { ...l, mask: { ...l.mask, overlayVisible: true } }
+                  : l
+              ),
+            }),
+            false
+          );
+        }
+      }
     }
     setGenFillError(null);
     setGenFillDismissed(false);
@@ -2020,11 +2123,22 @@ export function StudioEditor() {
     async (prompt: string, maskOverride?: EditorLayer["mask"]) => {
       if (!activePhoto) return;
       const targetLayer = selectedLayer ?? activePhoto.layers[0] ?? null;
-      const effectiveMask = maskOverride ?? targetLayer?.mask;
+      const effectiveMask =
+        maskOverride ??
+        (usingDedicatedGenFillMask ? genFillMask : targetLayer?.mask) ??
+        undefined;
       const maskDataUrl = effectiveMask?.dataUrl;
       if (!maskDataUrl || !effectiveMask) {
         setGenFillError("Pinta primero una zona con el Pincel.");
         return;
+      }
+      if (!maskOverride) {
+        const hasPixels = await hasPaintedMaskPixels(maskDataUrl);
+        if (!hasPixels) {
+          setHasPaintedMask(false);
+          setGenFillError("Pinta primero una zona con el Pincel.");
+          return;
+        }
       }
 
       setGenFillLoading(true);
@@ -2116,6 +2230,7 @@ export function StudioEditor() {
 
         setBrush((b) => ({ ...b, active: false }));
         setGenFillForceOpen(false);
+        setGenFillMask(null);
         setGenFillError(null);
         pushToast(`Capa "${newLayer.name}" añadida. Ctrl+Z para deshacer.`, "success");
       } catch (err) {
@@ -2129,10 +2244,12 @@ export function StudioEditor() {
     },
     [
       activePhoto,
+      genFillMask,
       pushLayerStackSnapshot,
       pushToast,
       selectedLayer,
       updateActivePhoto,
+      usingDedicatedGenFillMask,
     ]
   );
 
@@ -2473,6 +2590,18 @@ export function StudioEditor() {
         setBrush((b) => ({ ...b, active: !b.active }));
       } else if (e.key.toLowerCase() === "m" && selectedLayer) {
         handleToggleActiveMaskOverlay();
+      } else if (e.key === "[" && brush.active) {
+        e.preventDefault();
+        setBrush((b) => ({
+          ...b,
+          size: Number(Math.max(0.02, b.size - 0.02).toFixed(2)),
+        }));
+      } else if (e.key === "]" && brush.active) {
+        e.preventDefault();
+        setBrush((b) => ({
+          ...b,
+          size: Number(Math.min(0.24, b.size + 0.02).toFixed(2)),
+        }));
       }
     };
     window.addEventListener("keydown", onKey);
@@ -2694,7 +2823,18 @@ export function StudioEditor() {
             viewMode={viewMode}
             brush={brush}
             splitPosition={splitPosition}
-            hasMaskOverlay={Boolean(selectedLayer?.mask.overlayVisible)}
+            hasMaskOverlay={Boolean(
+              usingDedicatedGenFillMask || selectedLayer?.mask.overlayVisible
+            )}
+            activeLayerId={
+              usingDedicatedGenFillMask
+                ? `__genfill__:${activePhoto?.id ?? "none"}`
+                : selectedLayer?.id ?? null
+            }
+            activeMask={
+              usingDedicatedGenFillMask ? genFillMask : selectedLayer?.mask ?? null
+            }
+            hasPaintedMask={hasPaintedMask}
             isInteracting={isInteracting || Boolean(previewPreset)}
             isPresetPreview={Boolean(previewPreset)}
             showShadowClipping={showShadowClipping}
@@ -2718,7 +2858,11 @@ export function StudioEditor() {
             onSplitChange={setSplitPosition}
             onToggleActiveMaskOverlay={handleToggleActiveMaskOverlay}
             onHistogramUpdate={setHistogram}
-            onBrushStroke={handleBrushStroke}
+            onMaskCommit={handleMaskCommit}
+            onMaskPixelStateChange={setHasPaintedMask}
+            onBrushModeChange={handleBrushModeChange}
+            onBrushSizeChange={handleBrushSizeChange}
+            onClearMask={handleClearActiveMask}
             onDropFiles={handleImportPhotos}
             onLoadSamples={handleResetSamples}
             onImportClick={handleImportClick}

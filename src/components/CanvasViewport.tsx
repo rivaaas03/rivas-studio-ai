@@ -15,6 +15,7 @@ import {
 import {
   BrushToolState,
   HistogramData,
+  LayerMask,
   PhotoAsset,
   ViewMode,
 } from "@/types/editor";
@@ -24,7 +25,12 @@ import {
   renderPhotoToCanvas,
 } from "@/engine/renderEngine";
 import { subscribeLivePhoto } from "@/engine/livePreviewChannel";
-import { clamp } from "@/lib/utils";
+import {
+  countPaintedMaskPixels,
+  drawBrushSegmentOnCanvas,
+  MASK_MIN_PAINTED_PIXELS,
+} from "@/engine/maskUtils";
+import { clamp, loadImageElement } from "@/lib/utils";
 import { GenerativeFillBar } from "./GenerativeFillBar";
 
 interface CanvasViewportProps {
@@ -33,6 +39,9 @@ interface CanvasViewportProps {
   brush: BrushToolState;
   splitPosition: number;
   hasMaskOverlay: boolean;
+  activeLayerId?: string | null;
+  activeMask?: LayerMask | null;
+  hasPaintedMask?: boolean;
   isInteracting?: boolean;
   isPresetPreview?: boolean;
   showShadowClipping?: boolean;
@@ -47,7 +56,11 @@ interface CanvasViewportProps {
   onSplitChange: (pos: number) => void;
   onToggleActiveMaskOverlay: () => void;
   onHistogramUpdate: (data: HistogramData) => void;
-  onBrushStroke: (normX: number, normY: number) => void;
+  onMaskCommit?: (mask: LayerMask, hasPaintedPixels: boolean) => void;
+  onMaskPixelStateChange?: (hasPaintedPixels: boolean) => void;
+  onBrushModeChange?: (mode: "paint" | "erase") => void;
+  onBrushSizeChange?: (size: number) => void;
+  onClearMask?: () => void;
   onDropFiles: (files: FileList) => void;
   onLoadSamples: () => void;
   onImportClick: () => void;
@@ -60,6 +73,9 @@ export function CanvasViewport({
   brush,
   splitPosition,
   hasMaskOverlay,
+  activeLayerId = null,
+  activeMask = null,
+  hasPaintedMask = false,
   isInteracting = false,
   isPresetPreview = false,
   showShadowClipping = false,
@@ -74,7 +90,11 @@ export function CanvasViewport({
   onSplitChange,
   onToggleActiveMaskOverlay,
   onHistogramUpdate,
-  onBrushStroke,
+  onMaskCommit,
+  onMaskPixelStateChange,
+  onBrushModeChange,
+  onBrushSizeChange,
+  onClearMask,
   onDropFiles,
   onLoadSamples,
   onImportClick,
@@ -163,7 +183,9 @@ export function CanvasViewport({
   const [isDraggingSplit, setIsDraggingSplit] = useState(false);
   const [isPainting, setIsPainting] = useState(false);
   const [spaceHeld, setSpaceHeld] = useState(false);
+  const [altHeld, setAltHeld] = useState(false);
   const [isDragOverFile, setIsDragOverFile] = useState(false);
+  const [hasLiveMaskPixels, setHasLiveMaskPixels] = useState(false);
   const [brushCursor, setBrushCursor] = useState<{
     x: number;
     y: number;
@@ -172,14 +194,189 @@ export function CanvasViewport({
   }>({ x: 0, y: 0, minDim: 400, visible: false });
 
   const panStartRef = useRef({ mx: 0, my: 0, px: 0, py: 0 });
-  const lastBrushRef = useRef<{ x: number; y: number; ts: number }>({
-    x: -1,
-    y: -1,
-    ts: 0,
-  });
+  const isPaintingRef = useRef(false);
+  const strokeModifiedRef = useRef(false);
+  const lastStrokeNormRef = useRef<{ x: number; y: number } | null>(null);
+  const activePointerIdRef = useRef<number | null>(null);
+  const brushOverlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const workingMaskCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const workingMaskTintRef = useRef<HTMLCanvasElement | null>(null);
+  const lastSyncedMaskKeyRef = useRef<string>("");
+  const lastReportedPixelsRef = useRef<boolean | null>(null);
+  const activeMaskRef = useRef<LayerMask | null>(activeMask);
+  const activeLayerIdRef = useRef<string | null>(activeLayerId);
+  const brushRef = useRef<BrushToolState>(brush);
+  const altHeldRef = useRef(false);
   const imageFrameRef = useRef<HTMLDivElement | null>(null);
 
-  // Track Spacebar (pan) and Q / \ (hold to compare Original without losing zoom/pan)
+  useEffect(() => {
+    activeMaskRef.current = activeMask;
+  }, [activeMask]);
+  useEffect(() => {
+    activeLayerIdRef.current = activeLayerId;
+  }, [activeLayerId]);
+  useEffect(() => {
+    brushRef.current = brush;
+  }, [brush]);
+  useEffect(() => {
+    altHeldRef.current = altHeld;
+  }, [altHeld]);
+
+  const effectiveBrushMode: "paint" | "erase" = altHeld
+    ? brush.mode === "paint"
+      ? "erase"
+      : "paint"
+    : brush.mode;
+
+  const ensureWorkingMaskCanvas = useCallback((): HTMLCanvasElement => {
+    const mask = activeMaskRef.current;
+    const targetW =
+      mask?.width && mask.width >= 64
+        ? mask.width
+        : Math.max(256, Math.min(512, photo?.width || 384));
+    const aspect = (photo?.width || 3) / Math.max(1, photo?.height || 4);
+    const targetH =
+      mask?.height && mask.height >= 64
+        ? mask.height
+        : Math.max(64, Math.round(targetW / Math.max(0.25, aspect)));
+
+    if (!workingMaskCanvasRef.current) {
+      workingMaskCanvasRef.current = document.createElement("canvas");
+    }
+    const c = workingMaskCanvasRef.current;
+    if (c.width !== targetW || c.height !== targetH) {
+      c.width = targetW;
+      c.height = targetH;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      if (ctx) {
+        ctx.fillStyle = "#000000";
+        ctx.fillRect(0, 0, targetW, targetH);
+      }
+    }
+    return c;
+  }, [photo?.width, photo?.height]);
+
+  const renderLiveBrushOverlay = useCallback(
+    (featherOverride?: number) => {
+      const overlay = brushOverlayCanvasRef.current;
+      const working = workingMaskCanvasRef.current;
+      if (!overlay || !working) return;
+      const w = working.width;
+      const h = working.height;
+      if (w <= 0 || h <= 0) return;
+      if (overlay.width !== w || overlay.height !== h) {
+        overlay.width = w;
+        overlay.height = h;
+      }
+      const octx = overlay.getContext("2d");
+      if (!octx) return;
+
+      if (!workingMaskTintRef.current) {
+        workingMaskTintRef.current = document.createElement("canvas");
+      }
+      const tint = workingMaskTintRef.current;
+      if (tint.width !== w || tint.height !== h) {
+        tint.width = w;
+        tint.height = h;
+      }
+      const tctx = tint.getContext("2d");
+      if (!tctx) return;
+
+      // Convert grayscale mask luminance into alpha channel inside tint canvas
+      const feather = featherOverride ?? activeMaskRef.current?.feather ?? 0;
+      const blurPx =
+        feather > 0.5 ? Math.max(0.8, (feather / 100) * (Math.min(w, h) * 0.028)) : 0;
+
+      tctx.save();
+      tctx.clearRect(0, 0, w, h);
+      tctx.filter = blurPx > 0.1 ? `blur(${blurPx.toFixed(2)}px)` : "none";
+      tctx.drawImage(working, 0, 0, w, h);
+      tctx.filter = "none";
+      tctx.restore();
+
+      const imgData = tctx.getImageData(0, 0, w, h);
+      const d = imgData.data;
+      // Translucent coral (#fc5f2b) tint matching Rivas Studio AI active mask language
+      for (let i = 0; i < d.length; i += 4) {
+        const lum = d[i];
+        d[i] = 252;
+        d[i + 1] = 95;
+        d[i + 2] = 43;
+        d[i + 3] = lum > 6 ? Math.round(lum * 0.52) : 0;
+      }
+      tctx.putImageData(imgData, 0, 0);
+
+      octx.clearRect(0, 0, w, h);
+      octx.drawImage(tint, 0, 0, w, h);
+    },
+    []
+  );
+
+  // Sync working mask canvas whenever active layer or external mask revision changes
+  useEffect(() => {
+    const syncKey = `${activeLayerId ?? "none"}:${activeMask?.revision ?? 0}:${activeMask?.dataUrl?.length ?? 0}`;
+    if (syncKey === lastSyncedMaskKeyRef.current) {
+      // Only re-tint overlay if feather changed on the same mask
+      if (workingMaskCanvasRef.current) {
+        renderLiveBrushOverlay(activeMask?.feather ?? 0);
+      }
+      return;
+    }
+    lastSyncedMaskKeyRef.current = syncKey;
+
+    let cancelled = false;
+    const syncMask = async () => {
+      const working = ensureWorkingMaskCanvas();
+      const ctx = working.getContext("2d", { willReadFrequently: true });
+      if (!ctx) return;
+
+      if (activeMask?.dataUrl) {
+        try {
+          const img = await loadImageElement(activeMask.dataUrl);
+          if (cancelled) return;
+          ctx.fillStyle = "#000000";
+          ctx.fillRect(0, 0, working.width, working.height);
+          ctx.drawImage(img, 0, 0, working.width, working.height);
+        } catch {
+          if (cancelled) return;
+          ctx.fillStyle = "#000000";
+          ctx.fillRect(0, 0, working.width, working.height);
+        }
+      } else {
+        ctx.fillStyle = "#000000";
+        ctx.fillRect(0, 0, working.width, working.height);
+      }
+
+      if (cancelled) return;
+      const painted = countPaintedMaskPixels(working) >= MASK_MIN_PAINTED_PIXELS;
+      setHasLiveMaskPixels(painted);
+      lastReportedPixelsRef.current = painted;
+      onMaskPixelStateChange?.(painted);
+      renderLiveBrushOverlay(activeMask?.feather ?? 0);
+    };
+
+    void syncMask();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeLayerId,
+    activeMask?.dataUrl,
+    activeMask?.revision,
+    activeMask?.feather,
+    ensureWorkingMaskCanvas,
+    onMaskPixelStateChange,
+    renderLiveBrushOverlay,
+  ]);
+
+  // Also refresh overlay whenever user changes feather slider on the active mask
+  useEffect(() => {
+    if (workingMaskCanvasRef.current) {
+      renderLiveBrushOverlay(activeMask?.feather ?? 0);
+    }
+  }, [activeMask?.feather, renderLiveBrushOverlay]);
+
+  // Track Spacebar (pan), Alt (temp brush mode invert), and Q / \ (compare Original)
   useEffect(() => {
     const isTypingTarget = (target: EventTarget | null) =>
       (target instanceof HTMLInputElement && target.type !== "range") ||
@@ -187,6 +384,9 @@ export function CanvasViewport({
       target instanceof HTMLSelectElement;
 
     const down = (e: KeyboardEvent) => {
+      if (e.key === "Alt") {
+        setAltHeld(true);
+      }
       if (isTypingTarget(e.target)) return;
       if (e.code === "Space") {
         e.preventDefault();
@@ -201,6 +401,9 @@ export function CanvasViewport({
       }
     };
     const up = (e: KeyboardEvent) => {
+      if (e.key === "Alt") {
+        setAltHeld(false);
+      }
       if (e.code === "Space") {
         setSpaceHeld(false);
         setIsPanning(false);
@@ -210,6 +413,7 @@ export function CanvasViewport({
     };
     const onBlur = () => {
       setSpaceHeld(false);
+      setAltHeld(false);
       setIsPanning(false);
       setHoldOriginal(false);
     };
@@ -516,7 +720,11 @@ export function CanvasViewport({
           displayWidth: displayMetrics.w || undefined,
           displayHeight: displayMetrics.h || undefined,
           devicePixelRatio: displayMetrics.dpr,
-          showMaskOverlays: true,
+          showMaskOverlays: !(
+            isPaintingRef.current ||
+            (brushRef.current.active &&
+              (hasMaskOverlay || generativeFillVisible || hasLiveMaskPixels))
+          ),
           bypassAllLayers: false,
           skipMetrics: job.isInteracting,
           renderKey: job.renderKey,
@@ -563,46 +771,139 @@ export function CanvasViewport({
     displayMetrics.h,
     displayMetrics.dpr,
     scheduleHistogramUpdate,
+    brush.active,
+    hasMaskOverlay,
+    generativeFillVisible,
+    hasLiveMaskPixels,
   ]);
 
-  const computeNormalizedPointer = useCallback((clientX: number, clientY: number) => {
-    const el = imageFrameRef.current;
-    if (!el) return null;
-    const rect = el.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return null;
-    const normX = clamp((clientX - rect.left) / rect.width, 0, 1);
-    const normY = clamp((clientY - rect.top) / rect.height, 0, 1);
-    return {
-      normX,
-      normY,
-      inside:
-        clientX >= rect.left &&
-        clientX <= rect.right &&
-        clientY >= rect.top &&
-        clientY <= rect.bottom,
-      localX: clientX - rect.left,
-      localY: clientY - rect.top,
-      rectW: rect.width,
-      rectH: rect.height,
-    };
-  }, []);
-
-  const maybeEmitBrushStroke = useCallback(
-    (clientX: number, clientY: number, force = false) => {
-      const p = computeNormalizedPointer(clientX, clientY);
-      if (!p || !p.inside) return;
-      const now = performance.now();
-      const dist = Math.hypot(p.normX - lastBrushRef.current.x, p.normY - lastBrushRef.current.y);
-      if (!force && (dist < 0.008 || now - lastBrushRef.current.ts < 35)) return;
-      lastBrushRef.current = { x: p.normX, y: p.normY, ts: now };
-      onBrushStroke(p.normX, p.normY);
+  const computeNormalizedPointer = useCallback(
+    (clientX: number, clientY: number) => {
+      const el = imageFrameRef.current;
+      if (!el) return null;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return null;
+      const safeZoom = Math.max(0.1, zoom);
+      const normX = clamp((clientX - rect.left) / rect.width, 0, 1);
+      const normY = clamp((clientY - rect.top) / rect.height, 0, 1);
+      return {
+        normX,
+        normY,
+        inside:
+          clientX >= rect.left &&
+          clientX <= rect.right &&
+          clientY >= rect.top &&
+          clientY <= rect.bottom,
+        // Divide by zoom because the ring lives inside the transform: scale(zoom) frame
+        localX: (clientX - rect.left) / safeZoom,
+        localY: (clientY - rect.top) / safeZoom,
+        rectW: rect.width / safeZoom,
+        rectH: rect.height / safeZoom,
+      };
     },
-    [computeNormalizedPointer, onBrushStroke]
+    [zoom]
   );
 
-  // Global mouse move/up handlers for split drag & pan & paint
+  const reportMaskPixels = useCallback(
+    (working: HTMLCanvasElement) => {
+      const painted = countPaintedMaskPixels(working) >= MASK_MIN_PAINTED_PIXELS;
+      if (lastReportedPixelsRef.current !== painted) {
+        lastReportedPixelsRef.current = painted;
+        setHasLiveMaskPixels(painted);
+        onMaskPixelStateChange?.(painted);
+      }
+      return painted;
+    },
+    [onMaskPixelStateChange]
+  );
+
+  const paintStrokePoint = useCallback(
+    (clientX: number, clientY: number, isStart: boolean, altKey?: boolean) => {
+      const p = computeNormalizedPointer(clientX, clientY);
+      if (!p) return;
+      if (isStart && !p.inside) return;
+
+      const working = ensureWorkingMaskCanvas();
+      const ctx = working.getContext("2d", { willReadFrequently: true });
+      if (!ctx) return;
+
+      const prev = isStart ? { x: p.normX, y: p.normY } : lastStrokeNormRef.current ?? { x: p.normX, y: p.normY };
+      const useAlt = altKey ?? altHeldRef.current;
+      const mode: "paint" | "erase" = useAlt
+        ? brushRef.current.mode === "paint"
+          ? "erase"
+          : "paint"
+        : brushRef.current.mode;
+
+      drawBrushSegmentOnCanvas(
+        ctx,
+        working.width,
+        working.height,
+        prev.x,
+        prev.y,
+        p.normX,
+        p.normY,
+        brushRef.current,
+        mode
+      );
+
+      lastStrokeNormRef.current = { x: p.normX, y: p.normY };
+      strokeModifiedRef.current = true;
+      renderLiveBrushOverlay(activeMaskRef.current?.feather ?? 0);
+      reportMaskPixels(working);
+
+      setBrushCursor({
+        x: p.localX,
+        y: p.localY,
+        minDim: Math.min(p.rectW, p.rectH),
+        visible: true,
+      });
+    },
+    [computeNormalizedPointer, ensureWorkingMaskCanvas, renderLiveBrushOverlay, reportMaskPixels]
+  );
+
+  const commitActiveStroke = useCallback(() => {
+    if (!isPaintingRef.current) return;
+    isPaintingRef.current = false;
+    activePointerIdRef.current = null;
+    lastStrokeNormRef.current = null;
+    setIsPainting(false);
+
+    if (!strokeModifiedRef.current) return;
+    strokeModifiedRef.current = false;
+
+    const working = workingMaskCanvasRef.current;
+    const baseMask = activeMaskRef.current;
+    if (!working || !baseMask || !onMaskCommit) return;
+
+    const dataUrl = working.toDataURL("image/png");
+    const painted = countPaintedMaskPixels(working) >= MASK_MIN_PAINTED_PIXELS;
+    const nextRevision = baseMask.revision + 1;
+    const nextKey = `${activeLayerIdRef.current ?? "none"}:${nextRevision}:${dataUrl.length}`;
+    // Prevent re-loading our own serialized mask right after committing
+    lastSyncedMaskKeyRef.current = nextKey;
+    lastReportedPixelsRef.current = painted;
+    setHasLiveMaskPixels(painted);
+    onMaskPixelStateChange?.(painted);
+
+    onMaskCommit(
+      {
+        ...baseMask,
+        width: working.width,
+        height: working.height,
+        enabled: true,
+        source: "brush",
+        dataUrl,
+        overlayVisible: true,
+        revision: nextRevision,
+      },
+      painted
+    );
+  }, [onMaskCommit, onMaskPixelStateChange]);
+
+  // Global mouse/touch handlers for split drag & pan
   useEffect(() => {
-    if (!isDraggingSplit && !isPanning && !isPainting) return;
+    if (!isDraggingSplit && !isPanning) return;
 
     const handleMove = (e: MouseEvent) => {
       if (isDraggingSplit && imageFrameRef.current) {
@@ -614,8 +915,6 @@ export function CanvasViewport({
           x: panStartRef.current.px + (e.clientX - panStartRef.current.mx),
           y: panStartRef.current.py + (e.clientY - panStartRef.current.my),
         });
-      } else if (isPainting) {
-        maybeEmitBrushStroke(e.clientX, e.clientY);
       }
     };
 
@@ -627,16 +926,12 @@ export function CanvasViewport({
         const rect = imageFrameRef.current.getBoundingClientRect();
         const next = clamp(((touch.clientX - rect.left) / rect.width) * 100, 0, 100);
         onSplitChange(next);
-      } else if (isPainting) {
-        if (e.cancelable) e.preventDefault();
-        maybeEmitBrushStroke(touch.clientX, touch.clientY);
       }
     };
 
     const handleUp = () => {
       setIsDraggingSplit(false);
       setIsPanning(false);
-      setIsPainting(false);
     };
 
     window.addEventListener("mousemove", handleMove);
@@ -651,7 +946,7 @@ export function CanvasViewport({
       window.removeEventListener("touchend", handleUp);
       window.removeEventListener("touchcancel", handleUp);
     };
-  }, [isDraggingSplit, isPanning, isPainting, maybeEmitBrushStroke, onSplitChange, setPan]);
+  }, [isDraggingSplit, isPanning, onSplitChange, setPan]);
 
   // Native non-passive wheel listener so zoom never triggers passive preventDefault errors
   const hasPhoto = Boolean(photo);
@@ -706,6 +1001,84 @@ export function CanvasViewport({
   const activeBrushPx = Math.max(8, brush.size * brushCursor.minDim);
 
   const canBrushNow = brush.active && !spaceHeld && viewMode !== "side-by-side" && Boolean(photo);
+
+  const handleFramePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (spaceHeld || !canBrushNow) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Synthetic events may lack an active pointer ID
+      }
+      activePointerIdRef.current = e.pointerId;
+      isPaintingRef.current = true;
+      strokeModifiedRef.current = false;
+      setIsPainting(true);
+      paintStrokePoint(e.clientX, e.clientY, true, e.altKey);
+    },
+    [canBrushNow, paintStrokePoint, spaceHeld]
+  );
+
+  const handleFramePointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!canBrushNow) {
+        setBrushCursor((c) => (c.visible ? { ...c, visible: false } : c));
+        return;
+      }
+      if (
+        isPaintingRef.current &&
+        (activePointerIdRef.current === null ||
+          activePointerIdRef.current === e.pointerId)
+      ) {
+        e.preventDefault();
+        paintStrokePoint(e.clientX, e.clientY, false, e.altKey);
+      } else {
+        const p = computeNormalizedPointer(e.clientX, e.clientY);
+        if (p) {
+          setBrushCursor({
+            x: p.localX,
+            y: p.localY,
+            minDim: Math.min(p.rectW, p.rectH),
+            visible: true,
+          });
+        }
+      }
+    },
+    [canBrushNow, computeNormalizedPointer, paintStrokePoint]
+  );
+
+  const handleFramePointerUp = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (
+        isPaintingRef.current &&
+        (activePointerIdRef.current === null ||
+          activePointerIdRef.current === e.pointerId)
+      ) {
+        try {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        } catch {
+          // Ignore if not captured
+        }
+        commitActiveStroke();
+      }
+    },
+    [commitActiveStroke]
+  );
+
+  const handleFramePointerCancel = useCallback(() => {
+    if (isPaintingRef.current) {
+      commitActiveStroke();
+    }
+  }, [commitActiveStroke]);
+
+  const handleFramePointerLeave = useCallback(() => {
+    if (!isPaintingRef.current) {
+      setBrushCursor((c) => ({ ...c, visible: false }));
+    }
+  }, []);
 
   // Empty guided state
   if (!photo) {
@@ -886,38 +1259,27 @@ export function CanvasViewport({
                   maxWidth: "100%",
                 };
 
+            const showLiveOverlay =
+              !showOriginal &&
+              (isPainting ||
+                (brush.active &&
+                  (hasMaskOverlay || generativeFillVisible || hasLiveMaskPixels)));
+
             return (
             <div
               ref={imageFrameRef}
-              onMouseDown={(e) => {
-                if (e.button !== 0 || spaceHeld) return;
-                if (canBrushNow) {
-                  e.stopPropagation();
-                  setIsPainting(true);
-                  maybeEmitBrushStroke(e.clientX, e.clientY, true);
-                }
-              }}
-              onMouseMove={(e) => {
-                if (canBrushNow) {
-                  const p = computeNormalizedPointer(e.clientX, e.clientY);
-                  if (p) {
-                    setBrushCursor({
-                      x: p.localX,
-                      y: p.localY,
-                      minDim: Math.min(p.rectW, p.rectH),
-                      visible: true,
-                    });
-                  }
-                } else if (brushCursor.visible) {
-                  setBrushCursor((c) => ({ ...c, visible: false }));
-                }
-              }}
-              onMouseLeave={() => setBrushCursor((c) => ({ ...c, visible: false }))}
+              onPointerDown={handleFramePointerDown}
+              onPointerMove={handleFramePointerMove}
+              onPointerUp={handleFramePointerUp}
+              onPointerCancel={handleFramePointerCancel}
+              onPointerLeave={handleFramePointerLeave}
               onDoubleClick={(e) => {
                 if (canBrushNow || spaceHeld) return;
                 toggleSmartZoomAtPoint(e.clientX, e.clientY);
               }}
-              className="relative box-content flex items-center justify-center overflow-hidden rounded-[4px] border border-white/[0.06] bg-[#0d0d0d]"
+              className={`relative box-content flex items-center justify-center overflow-hidden rounded-[4px] border border-white/[0.06] bg-[#0d0d0d] ${
+                canBrushNow ? "touch-none" : ""
+              }`}
               style={fitStyle}
             >
               {/* After (full composited stack) */}
@@ -931,6 +1293,17 @@ export function CanvasViewport({
                 data-dpr={String(displayMetrics.dpr)}
                 data-buffer-size={`${renderedSize.w}x${renderedSize.h}`}
                 className="block h-full w-full object-contain"
+              />
+
+              {/* Live synchronous coral mask overlay while painting or in Relleno IA / brush mode */}
+              <canvas
+                ref={brushOverlayCanvasRef}
+                id="brush-mask-overlay-canvas"
+                aria-hidden="true"
+                data-has-pixels={String(hasLiveMaskPixels)}
+                className={`pointer-events-none absolute inset-0 z-10 block h-full w-full object-contain transition-opacity duration-75 ${
+                  showLiveOverlay ? "opacity-100" : "opacity-0"
+                }`}
               />
 
               {/* Non-destructive Clipping Overlay (Shadows blue / Highlights red) */}
@@ -1012,9 +1385,9 @@ export function CanvasViewport({
                   style={{
                     left: `${brushCursor.x}px`,
                     top: `${brushCursor.y}px`,
-                    width: `${activeBrushPx / zoom}px`,
-                    height: `${activeBrushPx / zoom}px`,
-                    borderColor: brush.mode === "paint" ? "#f4f4f5" : "#fc5f2b",
+                    width: `${activeBrushPx}px`,
+                    height: `${activeBrushPx}px`,
+                    borderColor: effectiveBrushMode === "paint" ? "#f4f4f5" : "#fc5f2b",
                     boxShadow: "0 0 0 1px rgba(0,0,0,0.65)",
                   }}
                 />
@@ -1040,6 +1413,12 @@ export function CanvasViewport({
             visible={generativeFillVisible}
             generating={generativeFillLoading}
             error={generativeFillError}
+            hasMask={hasLiveMaskPixels || hasPaintedMask}
+            brushMode={effectiveBrushMode}
+            brushSize={brush.size}
+            onBrushModeChange={onBrushModeChange}
+            onBrushSizeChange={onBrushSizeChange}
+            onClearMask={onClearMask}
             onGenerate={onGenerativeFillSubmit}
             onDismissError={onGenerativeFillDismissError}
             onClose={onGenerativeFillClose}
@@ -1116,7 +1495,7 @@ export function CanvasViewport({
           {brush.active && (
             <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[7.5px] bg-[#fc5f2b]/14 px-2 py-0.5 text-[11px] text-[#fc5f2b]">
               <Brush className="h-2.5 w-2.5 shrink-0" strokeWidth={1.5} />
-              {brush.mode === "paint" ? "Pincel +" : "Borrador −"}
+              {effectiveBrushMode === "paint" ? "Pincel +" : "Borrador −"}
             </span>
           )}
           {spaceHeld && (

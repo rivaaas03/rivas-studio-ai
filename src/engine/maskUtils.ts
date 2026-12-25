@@ -63,6 +63,105 @@ export async function applyBrushDabToMask(
   };
 }
 
+export const MASK_PAINTED_PIXEL_THRESHOLD = 16;
+export const MASK_MIN_PAINTED_PIXELS = 12;
+
+/**
+ * Counts how many pixels in a grayscale mask canvas exceed the painted threshold.
+ */
+export function countPaintedMaskPixels(
+  canvas: HTMLCanvasElement,
+  threshold = MASK_PAINTED_PIXEL_THRESHOLD
+): number {
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx || canvas.width <= 0 || canvas.height <= 0) return 0;
+  try {
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] > threshold) count++;
+    }
+    return count;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Checks whether a serialized mask PNG dataUrl actually contains painted pixels
+ * above the minimum threshold (empty strings and all-black masks return false).
+ */
+export async function hasPaintedMaskPixels(
+  dataUrl: string | undefined | null,
+  threshold = MASK_PAINTED_PIXEL_THRESHOLD,
+  minPixels = MASK_MIN_PAINTED_PIXELS
+): Promise<boolean> {
+  if (!dataUrl) return false;
+  try {
+    const img = await loadImageElement(dataUrl);
+    const w = Math.min(256, Math.max(16, img.naturalWidth || img.width || 128));
+    const h = Math.min(256, Math.max(16, img.naturalHeight || img.height || 128));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return false;
+    ctx.drawImage(img, 0, 0, w, h);
+    return countPaintedMaskPixels(canvas, threshold) >= minPixels;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Draws a continuous interpolated brush stroke segment directly onto a grayscale mask canvas.
+ * Uses normalized [0..1] coordinates so painting matches zoomed/panned/HiDPI viewports exactly.
+ */
+export function drawBrushSegmentOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  fromNormX: number,
+  fromNormY: number,
+  toNormX: number,
+  toNormY: number,
+  brush: BrushToolState,
+  modeOverride?: "paint" | "erase"
+): void {
+  const mode = modeOverride ?? brush.mode;
+  const x0 = fromNormX * width;
+  const y0 = fromNormY * height;
+  const x1 = toNormX * width;
+  const y1 = toNormY * height;
+
+  const radius = Math.max(2, (brush.size * Math.min(width, height)) / 2);
+  const innerRadius = radius * Math.min(0.95, Math.max(0, brush.hardness / 100));
+  const strength = Math.min(1, Math.max(0.08, brush.strength / 100));
+  const rgb = mode === "paint" ? "255,255,255" : "0,0,0";
+
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const dist = Math.hypot(dx, dy);
+  const step = Math.max(1, radius * 0.25);
+  const steps = Math.max(1, Math.ceil(dist / step));
+
+  // Per-dab alpha calibrated slightly softer on dense interpolated drags so strokes feel silky
+  const dabAlpha = steps > 1 ? Math.min(1, strength * 0.72) : strength;
+
+  for (let i = 0; i <= steps; i++) {
+    const t = steps === 0 ? 1 : i / steps;
+    const cx = x0 + dx * t;
+    const cy = y0 + dy * t;
+    const grad = ctx.createRadialGradient(cx, cy, innerRadius, cx, cy, radius);
+    grad.addColorStop(0, `rgba(${rgb}, ${dabAlpha})`);
+    grad.addColorStop(1, `rgba(${rgb}, 0)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
 export async function invertMask(mask: LayerMask): Promise<LayerMask> {
   const width = mask.width || 256;
   const height = mask.height || 320;
