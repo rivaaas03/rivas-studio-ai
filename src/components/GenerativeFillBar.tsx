@@ -4,8 +4,8 @@ import React, { useState } from "react";
 import { AlertCircle, Loader2, Sparkles, X } from "lucide-react";
 
 const QUICK_PROMPTS = [
-  "Quitar objeto",
   "Limpiar fondo",
+  "Quitar objeto",
   "Quitar arruga",
 ] as const;
 
@@ -50,7 +50,7 @@ export const GenerativeFillBar = React.memo(function GenerativeFillBar({
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <span className="inline-flex shrink-0 items-center gap-1 pr-1 font-mono text-[10px] font-normal uppercase tracking-[0.04em] text-[#fc5f2b]">
-            <Sparkles className="h-2.5 w-2.5" />
+            <Sparkles className="h-2.5 w-2.5" strokeWidth={1.5} />
             Relleno IA
           </span>
           {QUICK_PROMPTS.map((chip) => (
@@ -75,7 +75,7 @@ export const GenerativeFillBar = React.memo(function GenerativeFillBar({
             aria-label="Ocultar barra de Relleno IA"
             className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] text-[#71717a] transition-colors hover:bg-white/[0.08] hover:text-[#f4f4f5]"
           >
-            <X className="h-3 w-3" />
+            <X className="h-3 w-3" strokeWidth={1.5} />
           </button>
         )}
       </div>
@@ -97,7 +97,7 @@ export const GenerativeFillBar = React.memo(function GenerativeFillBar({
             setPrompt(e.target.value);
             if (error) onDismissError();
           }}
-          placeholder="Describe qué quitar o cambiar..."
+          placeholder="Describe qué quitar o limpiar..."
           maxLength={500}
           className="h-8 min-w-0 flex-1 rounded-[8px] border border-white/[0.06] bg-[#121212] px-2.5 text-[12px] font-normal tracking-[-0.005em] text-[#f4f4f5] placeholder:text-[#71717a] focus:border-[#fc5f2b]/70 focus:outline-none disabled:opacity-50"
         />

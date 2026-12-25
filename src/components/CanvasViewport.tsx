@@ -7,7 +7,6 @@ import {
   Hand,
   ImagePlus,
   Loader2,
-  Maximize2,
   RotateCcw,
   Sparkles,
   ZoomIn,
@@ -44,6 +43,7 @@ interface CanvasViewportProps {
   onGenerativeFillSubmit?: (prompt: string) => void;
   onGenerativeFillDismissError?: () => void;
   onGenerativeFillClose?: () => void;
+  onOpenGenerativeFill?: () => void;
   onSplitChange: (pos: number) => void;
   onToggleActiveMaskOverlay: () => void;
   onHistogramUpdate: (data: HistogramData) => void;
@@ -70,6 +70,7 @@ export function CanvasViewport({
   onGenerativeFillSubmit,
   onGenerativeFillDismissError,
   onGenerativeFillClose,
+  onOpenGenerativeFill,
   onSplitChange,
   onToggleActiveMaskOverlay,
   onHistogramUpdate,
@@ -1091,19 +1092,36 @@ export function CanvasViewport({
                 : "text-[#a1a1aa] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
             }`}
           >
-            <Eye className="h-3 w-3" />
+            <Eye className="h-3 w-3" strokeWidth={1.5} />
             <span>Máscara</span>
           </button>
 
+          {onOpenGenerativeFill && (
+            <button
+              type="button"
+              id="btn-canvas-generative-fill"
+              onClick={onOpenGenerativeFill}
+              title="Activar Pincel de máscara y abrir Relleno IA (Gemini)"
+              className={`studio-press inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[7.5px] border px-2 py-1 text-[11.5px] font-medium tracking-[-0.005em] transition-colors ${
+                generativeFillVisible
+                  ? "border-[#fc5f2b]/70 bg-[#fc5f2b]/22 text-[#fc5f2b]"
+                  : "border-[#fc5f2b]/45 bg-[#fc5f2b]/12 text-[#fc5f2b] hover:bg-[#fc5f2b]/20"
+              }`}
+            >
+              <Sparkles className="h-3 w-3 shrink-0" strokeWidth={1.5} />
+              <span>Relleno IA</span>
+            </button>
+          )}
+
           {brush.active && (
             <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[7.5px] bg-[#fc5f2b]/14 px-2 py-0.5 text-[11px] text-[#fc5f2b]">
-              <Brush className="h-2.5 w-2.5 shrink-0" />
+              <Brush className="h-2.5 w-2.5 shrink-0" strokeWidth={1.5} />
               {brush.mode === "paint" ? "Pincel +" : "Borrador −"}
             </span>
           )}
           {spaceHeld && (
             <span className="inline-flex items-center gap-1 px-1.5 text-[11px] text-[#fc5f2b]">
-              <Hand className="h-3 w-3" /> Mover
+              <Hand className="h-3 w-3" strokeWidth={1.5} /> Mover
             </span>
           )}
 
@@ -1118,7 +1136,7 @@ export function CanvasViewport({
             title="Alejar"
             className="flex h-6 w-6 items-center justify-center rounded-[7.5px] text-[#a1a1aa] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
           >
-            <ZoomOut className="h-3 w-3" />
+            <ZoomOut className="h-3 w-3" strokeWidth={1.5} />
           </button>
           <span className="w-11 text-center font-mono text-[11px] font-normal tracking-[-0.006em] tabular-nums text-[#f4f4f5]">
             {Math.round(zoom * 100)}%
@@ -1130,27 +1148,14 @@ export function CanvasViewport({
             title="Acercar"
             className="flex h-6 w-6 items-center justify-center rounded-[7.5px] text-[#a1a1aa] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
           >
-            <ZoomIn className="h-3 w-3" />
+            <ZoomIn className="h-3 w-3" strokeWidth={1.5} />
           </button>
 
           <button
             type="button"
-            onClick={resetView}
-            title="Ajustar al lienzo"
-            className={`flex h-6 items-center gap-1 rounded-[7.5px] px-2 font-mono text-[11px] font-normal tracking-[-0.006em] transition-colors ${
-              zoom === 1 && pan.x === 0 && pan.y === 0
-                ? "text-[#fc5f2b]"
-                : "text-[#a1a1aa] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
-            }`}
-          >
-            <Maximize2 className="h-2.5 w-2.5" />
-            <span>Fit</span>
-          </button>
-          <button
-            type="button"
             id="btn-smart-zoom"
             onClick={() => toggleSmartZoomAtPoint()}
-            title="Acercar 100% al rostro o volver a Fit (también doble clic en la foto)"
+            title="Alternar entre 100% y Ajustar al lienzo (Fit) · doble clic en la foto"
             className={`shrink-0 rounded-[7.5px] px-2 py-0.5 font-mono text-[11px] font-normal tracking-[-0.006em] transition-colors ${
               zoom > 1.05
                 ? "text-[#fc5f2b]"
@@ -1167,7 +1172,7 @@ export function CanvasViewport({
               title="Restablecer vista"
               className="flex h-6 w-6 items-center justify-center rounded-[7.5px] text-[#a1a1aa] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
             >
-              <RotateCcw className="h-2.5 w-2.5" />
+              <RotateCcw className="h-2.5 w-2.5" strokeWidth={1.5} />
             </button>
           )}
         </div>

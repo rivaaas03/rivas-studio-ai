@@ -149,6 +149,8 @@ export function StudioEditor() {
   const [genFillLoading, setGenFillLoading] = useState(false);
   const [genFillError, setGenFillError] = useState<string | null>(null);
   const [genFillDismissed, setGenFillDismissed] = useState(false);
+  const [genFillForceOpen, setGenFillForceOpen] = useState(false);
+  const segmentingZoneRef = useRef<ZoneId | null>(null);
   const [skinRetouchStage, setSkinRetouchStage] = useState<SkinRetouchStage>("idle");
   const skinRetouchTimerRef = useRef<number | null>(null);
 
@@ -1218,12 +1220,20 @@ export function StudioEditor() {
   // Inspector: Zone Retouch (Evoto style)
   const findZoneLayerId = useCallback(
     (photo: PhotoAsset, zone: ZoneId): string | null => {
+      const matchesZone = (l: EditorLayer): boolean => {
+        if (l.type === "ai-fill") return false;
+        if (l.type === zone || l.mask.zone === zone) return true;
+        if (zone === "background" && l.name.toLowerCase().includes("fondo")) {
+          return true;
+        }
+        return false;
+      };
       const sel = photo.layers.find((l) => l.id === photo.selectedLayerId);
-      if (sel && (sel.type === zone || sel.mask.zone === zone)) {
+      if (sel && matchesZone(sel)) {
         return sel.id;
       }
       const reversed = [...photo.layers].reverse();
-      return reversed.find((l) => l.type === zone || l.mask.zone === zone)?.id ?? null;
+      return reversed.find(matchesZone)?.id ?? null;
     },
     []
   );
@@ -1311,43 +1321,53 @@ export function StudioEditor() {
 
   const handleRunAutoSegment = useCallback(
     async (zone: ZoneId) => {
-      if (!activePhoto) return;
+      if (!activePhoto || segmentingZoneRef.current === zone) return;
+      segmentingZoneRef.current = zone;
       setSegmentingZone(zone);
       try {
         const result = await segmentImageZone(activePhoto.src, zone, {
           sampleKey: activePhoto.sampleKey,
           resolution: 288,
         });
-        const existingId = findZoneLayerId(activePhoto, zone);
-        if (existingId) {
-          updateActivePhoto((p) => ({
-            ...p,
-            selectedLayerId: existingId,
-            layers: p.layers.map((l) =>
-              l.id === existingId
-                ? {
-                    ...l,
-                    mask: { ...result.mask, overlayVisible: true },
-                  }
-                : l
-            ),
-          }));
-        } else {
+        let updatedExisting = false;
+        updateActivePhoto((p) => {
+          const existingId = findZoneLayerId(p, zone);
+          if (existingId) {
+            updatedExisting = true;
+            return {
+              ...p,
+              selectedLayerId: existingId,
+              layers: p.layers.map((l) =>
+                l.id === existingId
+                  ? {
+                      ...l,
+                      mask: {
+                        ...result.mask,
+                        overlayVisible: true,
+                        revision: l.mask.revision + 1,
+                      },
+                    }
+                  : l
+              ),
+            };
+          }
           const fresh = createDefaultLayer(zone, {
             name: `${LAYER_TYPE_META[zone].label} — IA`,
             mask: { ...result.mask, overlayVisible: true },
           });
-          updateActivePhoto((p) => ({
+          return {
             ...p,
             layers: [...p.layers, fresh],
             selectedLayerId: fresh.id,
-          }));
-        }
+          };
+        });
         if (result.fallbackUsed && result.fallbackReason) {
           pushToast(result.fallbackReason, "warning");
         } else {
           pushToast(
-            `Máscara "${LAYER_TYPE_META[zone].label}" (${result.providerId} · ${result.durationMs} ms · ${Math.round(
+            `${updatedExisting ? "Máscara actualizada" : "Máscara creada"} "${
+              LAYER_TYPE_META[zone].label
+            }" (${result.providerId} · ${result.durationMs} ms · ${Math.round(
               result.confidence * 100
             )}%).`,
             "success"
@@ -1357,6 +1377,7 @@ export function StudioEditor() {
         console.error(err);
         pushToast("No se pudo ejecutar la segmentación de zona.", "error");
       } finally {
+        segmentingZoneRef.current = null;
         setSegmentingZone(null);
       }
     },
@@ -1979,14 +2000,29 @@ export function StudioEditor() {
   const handleDismissGenFillError = useCallback(() => setGenFillError(null), []);
   const handleCloseGenFill = useCallback(() => {
     setGenFillError(null);
+    setGenFillForceOpen(false);
     setGenFillDismissed(true);
   }, []);
 
+  const handleOpenGenerativeFill = useCallback(() => {
+    if (!activePhoto) return;
+    if (!selectedLayer && activePhoto.layers[0]) {
+      const firstId = activePhoto.layers[0].id;
+      updateActivePhoto((p) => ({ ...p, selectedLayerId: firstId }), false);
+    }
+    setGenFillError(null);
+    setGenFillDismissed(false);
+    setGenFillForceOpen(true);
+    setBrush((b) => ({ ...b, active: true, mode: "paint" }));
+  }, [activePhoto, selectedLayer, updateActivePhoto]);
+
   const handleGenerativeFill = useCallback(
-    async (prompt: string) => {
-      if (!activePhoto || !selectedLayer) return;
-      const maskDataUrl = selectedLayer.mask.dataUrl;
-      if (!maskDataUrl) {
+    async (prompt: string, maskOverride?: EditorLayer["mask"]) => {
+      if (!activePhoto) return;
+      const targetLayer = selectedLayer ?? activePhoto.layers[0] ?? null;
+      const effectiveMask = maskOverride ?? targetLayer?.mask;
+      const maskDataUrl = effectiveMask?.dataUrl;
+      if (!maskDataUrl || !effectiveMask) {
         setGenFillError("Pinta primero una zona con el Pincel.");
         return;
       }
@@ -2050,31 +2086,36 @@ export function StudioEditor() {
             createdAt: new Date().toISOString(),
           },
           mask: {
-            ...selectedLayer.mask,
+            ...effectiveMask,
             enabled: true,
             overlayVisible: false,
-            feather: Math.max(12, selectedLayer.mask.feather ?? 0),
-            revision: selectedLayer.mask.revision + 1,
+            feather: Math.max(12, effectiveMask.feather ?? 0),
+            revision: effectiveMask.revision + 1,
           },
         });
 
-        updateActivePhoto((p) => {
-          const nextLayers = p.layers.map((l) =>
-            l.id === selectedLayer.id
-              ? { ...l, mask: { ...l.mask, overlayVisible: false } }
-              : l
-          );
-          const idx = nextLayers.findIndex((l) => l.id === selectedLayer.id);
-          const insertAt = idx >= 0 ? idx + 1 : nextLayers.length;
-          nextLayers.splice(insertAt, 0, newLayer);
-          return {
-            ...p,
-            layers: nextLayers,
-            selectedLayerId: newLayer.id,
-          };
-        });
+        updateActivePhoto(
+          (p) => {
+            const baseId = targetLayer?.id;
+            const nextLayers = p.layers.map((l) =>
+              baseId && l.id === baseId
+                ? { ...l, mask: { ...l.mask, overlayVisible: false } }
+                : l
+            );
+            const idx = baseId ? nextLayers.findIndex((l) => l.id === baseId) : -1;
+            const insertAt = idx >= 0 ? idx + 1 : nextLayers.length;
+            nextLayers.splice(insertAt, 0, newLayer);
+            return {
+              ...p,
+              layers: nextLayers,
+              selectedLayerId: newLayer.id,
+            };
+          },
+          false
+        );
 
         setBrush((b) => ({ ...b, active: false }));
+        setGenFillForceOpen(false);
         setGenFillError(null);
         pushToast(`Capa "${newLayer.name}" añadida. Ctrl+Z para deshacer.`, "success");
       } catch (err) {
@@ -2094,6 +2135,82 @@ export function StudioEditor() {
       updateActivePhoto,
     ]
   );
+
+  // One-click Gemini background cleanup reusing any existing Fondo layer without duplicating it
+  const handleCleanBackgroundWithGemini = useCallback(async () => {
+    if (!activePhoto || genFillLoading || segmentingZoneRef.current === "background") {
+      return;
+    }
+
+    setGenFillError(null);
+    setGenFillDismissed(false);
+    setGenFillForceOpen(true);
+
+    let bgLayerId = findZoneLayerId(activePhoto, "background");
+    let bgMask = bgLayerId
+      ? activePhoto.layers.find((l) => l.id === bgLayerId)?.mask
+      : undefined;
+
+    if (!bgMask?.dataUrl) {
+      segmentingZoneRef.current = "background";
+      setSegmentingZone("background");
+      try {
+        const seg = await segmentImageZone(activePhoto.src, "background", {
+          sampleKey: activePhoto.sampleKey,
+          resolution: 288,
+        });
+        bgMask = { ...seg.mask, overlayVisible: false };
+        updateActivePhoto((p) => {
+          const existingId = findZoneLayerId(p, "background");
+          if (existingId) {
+            bgLayerId = existingId;
+            return {
+              ...p,
+              selectedLayerId: existingId,
+              layers: p.layers.map((l) =>
+                l.id === existingId
+                  ? {
+                      ...l,
+                      mask: {
+                        ...seg.mask,
+                        overlayVisible: false,
+                        revision: l.mask.revision + 1,
+                      },
+                    }
+                  : l
+              ),
+            };
+          }
+          const fresh = createDefaultLayer("background", {
+            name: "Fondo — IA",
+            mask: { ...seg.mask, overlayVisible: false },
+          });
+          bgLayerId = fresh.id;
+          return {
+            ...p,
+            layers: [...p.layers, fresh],
+            selectedLayerId: fresh.id,
+          };
+        });
+      } catch (err) {
+        console.error(err);
+        pushToast("No se pudo segmentar el fondo antes de limpiar.", "error");
+        return;
+      } finally {
+        segmentingZoneRef.current = null;
+        setSegmentingZone(null);
+      }
+    }
+
+    await handleGenerativeFill("Limpiar fondo", bgMask);
+  }, [
+    activePhoto,
+    findZoneLayerId,
+    genFillLoading,
+    handleGenerativeFill,
+    pushToast,
+    updateActivePhoto,
+  ]);
 
   // On-demand Intelligent AI Skin Retouch pipeline:
   // 1) Local MediaPipe surgical masks (skin - eyes/eyebrows/lips/eyelashes, feathered) + optional Gemini Vision intensity diagnosis (0.45..0.75, default 0.60)
@@ -2584,17 +2701,20 @@ export function StudioEditor() {
             showHighlightClipping={showHighlightClipping}
             generativeFillVisible={Boolean(
               activePhoto &&
-                selectedLayer &&
-                brush.active &&
-                selectedLayer.mask.dataUrl &&
-                (selectedLayer.mask.source === "brush" || selectedLayer.mask.enabled) &&
-                !genFillDismissed
+                (genFillForceOpen ||
+                  (selectedLayer &&
+                    brush.active &&
+                    selectedLayer.mask.dataUrl &&
+                    (selectedLayer.mask.source === "brush" ||
+                      selectedLayer.mask.enabled) &&
+                    !genFillDismissed))
             )}
             generativeFillLoading={genFillLoading}
             generativeFillError={genFillError}
             onGenerativeFillSubmit={handleGenerativeFill}
             onGenerativeFillDismissError={handleDismissGenFillError}
             onGenerativeFillClose={handleCloseGenFill}
+            onOpenGenerativeFill={handleOpenGenerativeFill}
             onSplitChange={setSplitPosition}
             onToggleActiveMaskOverlay={handleToggleActiveMaskOverlay}
             onHistogramUpdate={setHistogram}
@@ -2690,6 +2810,8 @@ export function StudioEditor() {
             onSplitSkinLayers={handleSplitSkinLayers}
             skinRetouchStage={skinRetouchStage}
             onRunAiSkinRetouch={handleRunAiSkinRetouch}
+            bgCleanLoading={genFillLoading || segmentingZone === "background"}
+            onCleanBackgroundWithGemini={handleCleanBackgroundWithGemini}
           />
         </div>
       </div>

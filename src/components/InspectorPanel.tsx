@@ -117,6 +117,8 @@ interface InspectorPanelProps {
   onSplitSkinLayers: () => void;
   skinRetouchStage?: SkinRetouchStage;
   onRunAiSkinRetouch?: () => void;
+  bgCleanLoading?: boolean;
+  onCleanBackgroundWithGemini?: () => void;
 }
 
 const MODE_TABS: {
@@ -188,6 +190,8 @@ export const InspectorPanel = React.memo(function InspectorPanel({
   onSplitSkinLayers,
   skinRetouchStage = "idle",
   onRunAiSkinRetouch,
+  bgCleanLoading = false,
+  onCleanBackgroundWithGemini,
 }: InspectorPanelProps) {
   const notifyDrag = useContext(StudioInteractionContext);
   const [balanceOpen, setBalanceOpen] = useState(false);
@@ -1072,6 +1076,29 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                                 onUpdateZoneParams("background", { vignette: v })
                               }
                             />
+
+                            {onCleanBackgroundWithGemini && (
+                              <button
+                                type="button"
+                                id="btn-bg-clean-gemini"
+                                disabled={bgCleanLoading || isBusy}
+                                onClick={onCleanBackgroundWithGemini}
+                                title="Segmenta el fondo (reutilizando la capa existente) y lo limpia bajo demanda con Gemini"
+                                className="studio-press mt-1 flex w-full items-center justify-center gap-1.5 rounded-[7.5px] border border-[#fc5f2b]/50 bg-[#fc5f2b]/14 py-1.5 text-[11px] font-medium text-[#fc5f2b] transition-colors hover:bg-[#fc5f2b]/22 disabled:cursor-not-allowed disabled:opacity-55"
+                              >
+                                {bgCleanLoading ? (
+                                  <>
+                                    <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.5} />
+                                    <span>Limpiando fondo…</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Sparkles className="h-3 w-3" strokeWidth={1.5} />
+                                    <span>Limpiar con Gemini</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
                           </>
                         )}
 
